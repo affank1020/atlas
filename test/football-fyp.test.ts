@@ -79,6 +79,84 @@ test('successor FYP contract is a separate 25/8 ABI and not a legacy generalist'
     } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('FYP possession policy supports its hybrid ABI and legacy scene relocation', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'atlas-fyp-possession-'));
+    const ws = { rootPath: root, name: 'FYP', kind: 'unity', status: 'active' } as Workspace;
+    const write = async (filename: string, contents: string) => {
+        const file = path.join(root, filename);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, contents);
+    };
+    const continuous = (count: number) => Array.from({ length: count }, (_, index) => ({
+        name: `continuous_${index}`, index, kind: 'continuous', range: [-1, 1], meaning: 'fixture',
+    }));
+    const legacyScene = 'Assets/Football/Scenes/Legacy/OpenGoalClose.unity';
+    const possessionScene = 'Assets/Football/Scenes/FinishFromPossession.unity';
+    const possessionChannels = [
+        ...continuous(5),
+        { name: 'sprint', index: 0, kind: 'discrete', range: [0, 1], meaning: 'fixture' },
+        { name: 'ball_interaction', index: 1, kind: 'discrete', range: [0, 2], meaning: 'fixture' },
+    ];
+    const policyBase = {
+        record_schema_version: 1, status: 'supported', revision: 1, purpose: 'fixture',
+        actor: { decision_period_physics_steps: 5, memory: 'feed_forward', network: {} },
+        runtime: {}, artifacts: {},
+    };
+    const v1 = {
+        ...policyBase, policy_id: 'football-v1', display_name: 'Football V1',
+        contract: {
+            contract_id: 'fyp-football-v1', behavior_name: 'FootballV1',
+            observations: { size: 25, stacked_vectors: 1, channels: [{ start: 0, size: 25 }] },
+            actions: { continuous_count: 8, discrete_branches: [], channels: continuous(8) },
+        },
+        trainer: { algorithm: 'poca', config_path: 'Training/football_v1.yaml', settings: {} },
+        curriculum: [{ scene_path: 'Assets/Football/Scenes/OpenGoalClose.unity' }],
+    };
+    const possession = {
+        ...policyBase, policy_id: 'football-possession', display_name: 'Football Possession',
+        contract: {
+            contract_id: 'football-possession-observation', behavior_name: 'FootballPossession',
+            observations: { size: 82, stacked_vectors: 1, channels: [{ start: 0, size: 82 }] },
+            actions: { continuous_count: 5, discrete_branches: [2, 3], channels: possessionChannels },
+        },
+        trainer: { algorithm: 'poca', config_path: 'Training/football_possession.yaml', settings: {} },
+        curriculum: [{ scene_path: possessionScene }],
+        player_settings: { source_prefab: 'Assets/Football/Prefabs/PossessionPlayer.prefab' },
+    };
+    const sceneAbi = [
+        'VectorObservationSize: 82', 'm_NumContinuousActions: 5', 'BranchSizes: 0200000003000000',
+        'm_BehaviorName: FootballPossession', 'DecisionPeriod: 5',
+    ].join('\n');
+    try {
+        await write('Training/policies/football-v1.json', JSON.stringify(v1));
+        await write('Training/policies/football-possession.json', JSON.stringify(possession));
+        await write('Training/atlas_contract.json', JSON.stringify({
+            contract_id: 'fyp-football-v1', behavior: 'FootballV1',
+            observations: { size: 25 }, actions: { continuous: 8 }, trainer_kind: 'poca',
+            source_project: 'affank1020/FYP', scene: 'Assets/Football/Scenes/OpenGoalClose.unity',
+        }));
+        await write('Training/football_v1.yaml', 'behaviors:\n  FootballV1:\n    trainer_type: poca');
+        await write('Training/football_possession.yaml', 'behaviors:\n  FootballPossession:\n    trainer_type: poca');
+        await write('Assets/Football/Prefabs/Player.prefab',
+            'VectorObservationSize: 25\nm_NumContinuousActions: 8\nm_BehaviorName: FootballV1\nDecisionPeriod: 5');
+        await write('Assets/Football/Prefabs/PossessionPlayer.prefab', 'possession player fixture');
+        await write(legacyScene, '%YAML 1.1');
+        await write(possessionScene, sceneAbi);
+
+        const v1Manifest = fypManifest(ws, 'football-v1');
+        assert.equal(v1Manifest.execution_supported, true);
+        assert.equal(v1Manifest.contract.scene, legacyScene);
+
+        const possessionManifest = fypManifest(ws, 'football-possession');
+        assert.equal(possessionManifest.execution_supported, true);
+        assert.equal(possessionManifest.contract.scene, possessionScene);
+        assert.deepEqual(possessionManifest.contract.actions.discrete_branches, [2, 3]);
+
+        await write(possessionScene, sceneAbi.replace('BranchSizes: 0200000003000000', 'BranchSizes: 0200000002000000'));
+        assert.throws(() => fypManifest(ws, 'football-possession'), (err: any) => err.code === 'DRIVER_UNAVAILABLE');
+    } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('FYP operation refuses missing source bridge and unsafe training arguments', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'atlas-fyp-operations-'));
     const ws = { rootPath: root, name: 'FYP', kind: 'unity', status: 'active' } as Workspace;
