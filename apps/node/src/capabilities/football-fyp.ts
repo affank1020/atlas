@@ -13,7 +13,7 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const POLICY_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const DEFAULT_POLICY_ID = 'football-v1';
 const EXECUTABLE_POLICIES: Record<string, { contractId: string; behavior: string; observations: number;
-    actions: number; trainer: string; config: string; scene: string; }> = {
+    actions: number; branches?: number[]; trainer: string; config: string; scene: string; }> = {
     'football-v1': {
         contractId: 'fyp-football-v1', behavior: 'FootballV1', observations: 25, actions: 8,
         trainer: 'poca', config: 'Training/football_v1.yaml', scene: 'Assets/Football/Scenes/OpenGoalClose.unity',
@@ -29,6 +29,11 @@ const EXECUTABLE_POLICIES: Record<string, { contractId: string; behavior: string
     'football-navigation-v5': {
         contractId: 'football-observation-v5', behavior: 'FootballNavigationV5', observations: 101, actions: 8,
         trainer: 'poca', config: 'Training/football_navigation_v5.yaml', scene: 'Assets/Football/Scenes/MixedStationaryNavigation.unity',
+    },
+    'football-possession': {
+        contractId: 'football-possession-observation', behavior: 'FootballPossession', observations: 82,
+        actions: 5, branches: [2, 3], trainer: 'poca', config: 'Training/football_possession.yaml',
+        scene: 'Assets/Football/Scenes/FinishFromPossession.unity',
     },
 };
 const cleanEnv = (): NodeJS.ProcessEnv => Object.fromEntries(
@@ -112,10 +117,18 @@ function fypPolicyRecords(workspace: Workspace) {
         })();
         const actionsCoverContract = (() => {
             if (!Array.isArray(record.contract.actions.channels)) return false;
-            const channels = [...record.contract.actions.channels].sort((a, b) => a.index - b.index);
-            return channels.length === record.contract.actions.continuous_count &&
-                channels.every((channel, index) => channel.index === index) &&
-                (record.contract.actions.discrete_branches?.length ?? 0) === 0;
+            const expectedBranches = executable?.branches ?? [];
+            const actualBranches = record.contract.actions.discrete_branches ?? [];
+            if (!Array.isArray(actualBranches) || actualBranches.length !== expectedBranches.length ||
+                !expectedBranches.every((size, index) => actualBranches[index] === size)) return false;
+            const channels: { index: number; kind?: string }[] = record.contract.actions.channels;
+            const continuous = expectedBranches.length ? channels.filter(channel => channel.kind === 'continuous') : channels;
+            const discrete = expectedBranches.length ? channels.filter(channel => channel.kind === 'discrete') : [];
+            const ordered = (items: { index: number }[]) =>
+                [...items].sort((a, b) => a.index - b.index).every((channel, index) => channel.index === index);
+            return continuous.length === record.contract.actions.continuous_count &&
+                discrete.length === expectedBranches.length && channels.length === continuous.length + discrete.length &&
+                ordered(continuous) && ordered(discrete);
         })();
         const executionSupported = !!executable && record.status === 'supported' &&
             record.contract.contract_id === executable.contractId &&
@@ -144,6 +157,7 @@ export function fypManifest(workspace: Workspace, policyId = DEFAULT_POLICY_ID) 
     const policy = policies.find(record => record.policy_id === policyId);
     if (!policy) throw new AtlasError('FYP policy was not found.', 'NOT_FOUND');
     let legacyData: any = null;
+    let scenePath = policy.curriculum?.[0]?.scene_path;
     if (policy.execution_supported) {
         try {
             const executable = EXECUTABLE_POLICIES[policy.policy_id];
@@ -152,7 +166,10 @@ export function fypManifest(workspace: Workspace, policyId = DEFAULT_POLICY_ID) 
             if (!config.includes(`  ${executable.behavior}:`) ||
                 !new RegExp(`trainer_type:\\s*${executable.trainer}\\b`).test(config))
                 throw new Error('Trainer configuration does not match the registered policy');
-            const scene = readFileSync(safeSource(workspace, executable.scene), 'utf8');
+            // Keep policy records and historical receipts on their original scene paths.
+            const relocatedScene = executable.scene.replace('Assets/Football/Scenes/', 'Assets/Football/Scenes/Legacy/');
+            scenePath = existsSync(path.join(workspace.rootPath, relocatedScene)) ? relocatedScene : executable.scene;
+            const scene = readFileSync(safeSource(workspace, scenePath), 'utf8');
             const prefab = readFileSync(safeSource(workspace, 'Assets/Football/Prefabs/Player.prefab'), 'utf8');
             if (policy.policy_id === DEFAULT_POLICY_ID) {
                 const file = safeSource(workspace, 'Training/atlas_contract.json');
@@ -171,6 +188,16 @@ export function fypManifest(workspace: Workspace, policyId = DEFAULT_POLICY_ID) 
                     prefabTokens.push(`DecisionPeriod: ${policy.actor.decision_period_physics_steps}`);
                 if (!prefabTokens.every(token => prefab.includes(token)))
                     throw new Error('FYP prefab has a different observation/action contract');
+            } else if (executable.branches) {
+                const branchSizes = Buffer.alloc(4 * executable.branches.length);
+                executable.branches.forEach((size, index) => branchSizes.writeInt32LE(size, 4 * index));
+                const tokens = [`VectorObservationSize: ${executable.observations}`,
+                    `m_NumContinuousActions: ${executable.actions}`, `BranchSizes: ${branchSizes.toString('hex')}`,
+                    `m_BehaviorName: ${executable.behavior}`, `DecisionPeriod: ${policy.actor.decision_period_physics_steps}`];
+                const possessionPrefab = 'Assets/Football/Prefabs/PossessionPlayer.prefab';
+                safeSource(workspace, possessionPrefab);
+                if (!tokens.every(token => scene.includes(token)) || policy.player_settings?.source_prefab !== possessionPrefab)
+                    throw new Error('FYP possession scene has a different observation/action contract or player prefab');
             } else {
                 const sceneOverrides = [
                     `propertyPath: m_BehaviorName\n      value: ${executable.behavior}`,
@@ -179,7 +206,7 @@ export function fypManifest(workspace: Workspace, policyId = DEFAULT_POLICY_ID) 
                 if (!sceneOverrides.every(token => scene.includes(token)) ||
                     !prefab.includes(`m_NumContinuousActions: ${executable.actions}`) ||
                     !prefab.includes(`DecisionPeriod: ${policy.actor.decision_period_physics_steps}`))
-                    throw new Error('FYP open-goal scene or shared prefab has a different v3 ABI');
+                    throw new Error('FYP scene or shared prefab has a different policy ABI');
             }
         } catch (error) {
             if (error instanceof AtlasError) throw error;
@@ -193,8 +220,9 @@ export function fypManifest(workspace: Workspace, policyId = DEFAULT_POLICY_ID) 
             contract_id: policy.contract.contract_id,
             behavior: policy.contract.behavior_name,
             observations: { size: policy.contract.observations?.size },
-            actions: { continuous: policy.contract.actions?.continuous_count },
-            scene: policy.curriculum?.[0]?.scene_path ?? legacyData?.scene,
+            actions: { continuous: policy.contract.actions?.continuous_count,
+                discrete_branches: policy.contract.actions?.discrete_branches ?? [] },
+            scene: scenePath ?? legacyData?.scene,
             trainer_kind: policy.trainer?.algorithm,
         },
         provenance: 'policy-record; execution support is checked separately from documentation',
