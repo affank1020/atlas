@@ -85,6 +85,19 @@ export function createMcpTransport(services: TransportServices, oauthScope?: str
     // Prioritize active Application workflows while retaining the same registry
     // dispatch path, input validation and authenticated caller context.
     const appTools = services.applications.tools().filter(tool=>!Object.hasOwn(agentSchemas,tool.name));
+    // Keep the FYP evidence workflow inside the bounded tool prefix exposed by
+    // ChatGPT MCP clients. In particular, the paginated episode rows and the
+    // verified per-episode trace are needed to inspect the newer possession
+    // evaluations; leaving them in the tail makes them invisible to clients.
+    const fypEvidencePriorityNames = [
+        'football_fyp_history',
+        'football_fyp_evaluation_detail',
+        'football_fyp_episode_page',
+        'football_fyp_evaluation_diagnostics',
+        'football_fyp_training_diagnostics',
+        'football_fyp_run_detail',
+        'football_fyp_run_metrics',
+    ];
     const generalistPriorityNames = [
         'football_generalist_evaluate',
         'football_generalist_baseline',
@@ -114,7 +127,12 @@ export function createMcpTransport(services: TransportServices, oauthScope?: str
         'code_reviews_backfill_pull_requests',
         'code_reviews_publish_github',
     ];
-    const prioritized = new Set([...generalistPriorityNames, ...codeReviewPriorityNames]);
+    const prioritized = new Set([...fypEvidencePriorityNames, ...generalistPriorityNames, ...codeReviewPriorityNames]);
+    for (const name of fypEvidencePriorityNames) {
+        const definition = appTools.find(candidate => candidate.name === name);
+        if (!definition) throw new Error(`Required FYP evidence MCP tool missing from Application registry: ${name}`);
+        tool(definition.name, definition.description, definition.inputSchema);
+    }
     for (const name of generalistPriorityNames) {
         const definition = appTools.find(candidate => candidate.name === name);
         if (!definition) throw new Error(`Required generalist MCP tool missing from Application registry: ${name}`);

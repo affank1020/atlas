@@ -5,8 +5,10 @@ import { FypEnvironmentCard, type FypEnvironment } from './FypEnvironmentCatalog
 type Objective = 'NONE' | 'MOVE_TO';
 type ObjectiveMetrics = Partial<Record<Objective, { episodes: number; successes: number; success_rate: number }>>;
 type Episode = { sequence?: number; index?: number; episode?: number; seed?: number; goals?: number; elapsed_seconds?: number; outcome?: string; trainer_connected?: boolean;
-    time_cost_reward?: number; approach_progress_reward?: number; terminal_reward?: number; reward_total?: number; terminal_reward_type?: string;
-    objective_type?: Objective; objective_success?: boolean; initial_ball_distance_m?: number; initial_target_distance_m?: number; initial_ball_target_angle_deg?: number };
+    time_cost_reward?: number; approach_progress_reward?: number; acquisition_reward?: number; terminal_reward?: number; reward_total?: number; terminal_reward_type?: string;
+    objective_type?: Objective; objective_success?: boolean; initial_ball_distance_m?: number; initial_ball_speed_mps?: number;
+    initial_target_distance_m?: number; initial_ball_target_angle_deg?: number; possession_start?: string;
+    first_acquisition_seconds?: number; kick_attempts?: number; applied_kicks?: number; sprint_seconds?: number };
 type TrainingMetric = { step: number; elapsed_seconds: number; mean_reward: number; mean_group_reward: number };
 export type FypRunSummary = {
     run_id: string; preset: string; steps: number; steps_completed?: number; episodes_completed?: number;
@@ -181,7 +183,8 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
             <FypEvaluationDiagnostics key={selectedEvaluation.evaluation_id} evaluationId={selectedEvaluation.evaluation_id}
                 policyId={selectedEvaluation.policy_id ?? policyId} diagnostics={selectedEvaluation.diagnostics}
                 possessionDiagnostics={selectedEvaluation.possession_diagnostics} />
-            <EpisodeBreakdowns policyId={policyId} evaluationId={selectedEvaluation.evaluation_id} live={live} />
+            <EpisodeBreakdowns policyId={policyId} evaluationId={selectedEvaluation.evaluation_id} live={live}
+                possessionDiagnostics={selectedEvaluation.possession_diagnostics} />
     </section>;
 
     if (mode === 'evaluations' && history) {
@@ -257,8 +260,8 @@ function ObjectiveSuccess({ metrics }: { metrics?: ObjectiveMetrics }) {
     });
 }
 
-function EpisodeBreakdowns({ policyId, runId, evaluationId, live }: {
-    policyId: string; runId?: string; evaluationId?: string; live?: boolean;
+function EpisodeBreakdowns({ policyId, runId, evaluationId, live, possessionDiagnostics }: {
+    policyId: string; runId?: string; evaluationId?: string; live?: boolean; possessionDiagnostics?: PossessionDiagnostics;
 }) {
     const page = useFypPage<Episode>('football_fyp_episode_page', { policyId, runId, evaluationId, limit: 25 },
         true, live ? 3000 : undefined);
@@ -271,22 +274,35 @@ function EpisodeBreakdowns({ policyId, runId, evaluationId, live }: {
         <FypReadMessage label={label} read={page} />
         {page.data && !page.items.length && <p className="fg-muted">No episode outcomes have been recorded yet.</p>}
         <div className="fyp-episode-breakdown-list" aria-busy={page.loading}>
-            {page.items.map((episode, index) => <details className="fyp-episode-breakdown" key={episode.sequence ?? episode.episode ?? episode.index ?? index}>
+            {page.items.map((episode, index) => {
+                const traceEpisode = possessionDiagnostics?.episodes?.find(item => item.episode === (episode.episode ?? episode.sequence));
+                return <details className="fyp-episode-breakdown" key={episode.sequence ?? episode.episode ?? episode.index ?? index}>
                 <summary><strong>Episode {episode.episode ?? episode.index ?? page.index * 25 + index + 1}</strong>
                     <span>{episode.objective_type ? `${episode.objective_type} · ${format(episode.outcome)}` : format(episode.outcome)}</span><span>{episodeDuration(episode.elapsed_seconds)}</span>
                     <span>Total {episode.reward_total == null ? '—' : episode.reward_total.toFixed(4)}</span></summary>
                 <div className="fyp-episode-reward-parts">
                     <Record label="Time cost reward" value={episode.time_cost_reward?.toFixed(4)} />
                     <Record label="Objective progress reward" value={episode.approach_progress_reward?.toFixed(4)} />
+                    <Record label="Acquisition reward" value={episode.acquisition_reward?.toFixed(4)} />
                     <Record label={episode.terminal_reward_type === 'goal' ? 'Goal reward' : 'Terminal reward'} value={episode.terminal_reward?.toFixed(4)} />
                     <Record label="Total reward" value={episode.reward_total?.toFixed(4)} />
                     <Record label="Goals" value={episode.goals} />
                     <Record label="Episode seed" value={episode.seed} />
                     <Record label="Starting ball distance" value={episode.initial_ball_distance_m?.toFixed(2)} />
+                    <Record label="Starting ball speed" value={episode.initial_ball_speed_mps == null ? undefined : `${episode.initial_ball_speed_mps.toFixed(2)} m/s`} />
+                    <Record label="Possession at start" value={episode.possession_start} />
+                    <Record label="First acquisition" value={episode.first_acquisition_seconds == null ? undefined : episode.first_acquisition_seconds < 0
+                        ? 'Not acquired' : episodeDuration(episode.first_acquisition_seconds)} />
+                    <Record label="Possession duration" value={traceEpisode?.possession_seconds == null ? undefined : episodeDuration(traceEpisode.possession_seconds)} />
+                    <Record label="Kicks released / attempted" value={episode.applied_kicks == null && episode.kick_attempts == null
+                        ? undefined : `${episode.applied_kicks ?? 0} / ${episode.kick_attempts ?? 0}`} />
+                    <Record label="Sprint duration" value={episodeDuration(episode.sprint_seconds)} />
+                    <Record label="Recorded possession events" value={traceEpisode?.event_count} />
                     <Record label="Starting target distance" value={episode.initial_target_distance_m?.toFixed(2)} />
                     <Record label="Angle between ball and target" value={episode.initial_ball_target_angle_deg == null ? undefined : `${episode.initial_ball_target_angle_deg.toFixed(1)}°`} />
                 </div>
-            </details>)}
+            </details>;
+            })}
         </div>
         <FypPagination label={`${label} pagination`} page={page} />
     </section>;

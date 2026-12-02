@@ -79,7 +79,7 @@ export function footballTrainingApplication(service: Pick<FootballTrainingServic
             action('football_fyp_run_detail', 'Read one FYP training receipt and its checkpoint note by ID.', { policyId: fypPolicyId, runId: fypRunId }, 'fyp_run_detail'),
             action('football_fyp_evaluation_detail', 'Read one FYP evaluation receipt by ID, with diagnostics metadata and saved provenance.', {
                 policyId: fypPolicyId, evaluationId: fypEvaluationId }, 'fyp_evaluation_detail'),
-            action('football_fyp_episode_page', 'Page recorded episodes of exactly one training run or evaluation. Use next_cursor with the same filters and page size.', {
+            action('football_fyp_episode_page', 'Page every recorded per-episode outcome and metric for exactly one FYP training run or evaluation. Use next_cursor with the same filters and page size. For sampled state, policy actions, events and observation vectors, call football_fyp_training_diagnostics for a run or football_fyp_evaluation_diagnostics for an evaluation.', {
                 policyId: fypPolicyId, runId: fypRunId.optional(), evaluationId: fypEvaluationId.optional(), ...fypPage }, 'fyp_episode_page'),
             action('football_fyp_run_chart', 'Read bounded reward chart points for one FYP training run.', { policyId: fypPolicyId, runId: fypRunId }, 'fyp_run_chart'),
             action('football_fyp_run_metrics', 'Read bounded trainer progress, reward graph points and a page of per-episode reward breakdowns for one FYP run.', {
@@ -92,7 +92,7 @@ export function footballTrainingApplication(service: Pick<FootballTrainingServic
                 possessionLesson: z.enum(['stationary', 'moving', 'mixed']).optional(),
                 episodes: integer.min(1).max(100), timeScale: z.number().min(1).max(5).optional(),
                 seed: integer.min(0).max(2147483647) }, 'fyp_evaluate'),
-            action('football_fyp_evaluation_diagnostics', 'Read verified behaviour diagnostics for one FYP evaluation episode, including a page of possession events if recorded.', {
+            action('football_fyp_evaluation_diagnostics', 'Read hash-verified diagnostics for one zero-based FYP evaluation episode: episode metrics, sampled player/ball states, recorded policy actions, possession/kick/tackle/goal events, and one full observation vector. Use episodeOffset to page events and offset to select an observation sample; use football_fyp_episode_page to page the evaluation metric rows.', {
                 policyId: fypPolicyId.optional(), evaluationId: fypEvaluationId,
                 replayEpisode: integer.min(0).max(99).optional(), offset: integer.min(0).max(10000).optional(),
                 episodeOffset: integer.min(0).max(2_000_000).optional().describe('Starting event index within the selected possession episode') }, 'fyp_evaluation_diagnostics'),
