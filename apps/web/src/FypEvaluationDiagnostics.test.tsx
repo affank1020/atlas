@@ -43,3 +43,27 @@ test('shows transport failures and offers retry', async () => {
     fireEvent.click(screen.getByRole('button',{name:'Retry diagnostics'}));
     expect(await screen.findByRole('slider',{name:'Episode timeline'})).toBeInTheDocument();
 });
+
+test('legacy summaries without a touch breakdown still render the episode inspector', async () => {
+    const episodes = summary.episodes?.map(episode => ({ ...episode, touch_results: undefined }));
+    vi.mocked(callTool).mockResolvedValue(detail() as never);
+    render(<FypEvaluationDiagnostics evaluationId="missing-touch-counts" diagnostics={{ ...summary, episodes }} />);
+    expect(await screen.findByRole('slider', { name: 'Episode timeline' })).toBeInTheDocument();
+    expect(screen.getByText('— applied · — rejected')).toBeInTheDocument();
+});
+
+test('selects the possession viewer from the separate diagnostics field', async () => {
+    vi.mocked(callTool).mockResolvedValue({} as never);
+    render(<FypEvaluationDiagnostics evaluationId="possession" policyId="football-possession"
+        diagnostics={{ state: 'unavailable', reason: 'Update Atlas Web to inspect this possession trace.' }}
+        possessionDiagnostics={{ schema_version: 2, state: 'complete', episodes: [{
+            episode: 1, seed: 1101, outcome: 'Goal scored', possession_start: 'held', elapsed_seconds: 2,
+            first_acquisition_seconds: 0, kick_attempts: 4, applied_kicks: 1, sprint_seconds: 1,
+            possession_seconds: 1, reward_total: 0.99,
+        }] }} />);
+    expect(screen.getByRole('heading', { name: 'Possession diagnostics' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Episode 1' })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The recorded possession trace is unavailable.');
+    expect(callTool).toHaveBeenCalledWith('football_fyp_evaluation_diagnostics',
+        expect.objectContaining({ evaluationId: 'possession', replayEpisode: 0 }), expect.any(AbortSignal));
+});

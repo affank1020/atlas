@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Workspace } from '../packages/protocol/src/workspace.js';
@@ -30,6 +30,13 @@ test('successor FYP contract is a separate 25/8 ABI and not a legacy generalist'
         assert.equal((fypManifest(ws) as any).contract.behavior, 'FootballV1');
         assert.equal((fypManifest(ws) as any).contract.observations.size, 25);
         assert.equal((fypManifest(ws) as any).contract.actions.continuous, 8);
+        const original = 'Assets/Football/Scenes/OpenGoalClose.unity';
+        const relocated = 'Assets/Football/Scenes/Legacy/OpenGoalClose.unity';
+        await mkdir(path.dirname(path.join(root, relocated)), { recursive: true });
+        await rename(path.join(root, original), path.join(root, relocated));
+        const movedManifest = fypManifest(ws);
+        assert.equal(movedManifest.contract.scene, relocated);
+        assert.equal(movedManifest.policy.curriculum[0].scene_path, original);
         await write('Training/atlas_fyp.py', 'import json, sys\nprint(json.dumps({"args": sys.argv[1:]}))\n');
         const noteRunId = 'fyp-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
         const noteRequest = workspaceOperationSchemas.football_control.parse({

@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { callTool } from './api';
+import { Series, diagnosticColors as colors } from './FypDiagnosticChart';
+import { FypPossessionDiagnostics, type PossessionEpisodeSummary } from './FypPossessionDiagnostics';
 import './FypEvaluationDiagnostics.css';
 
 type Summary = { session_id: string; episode: number; outcome: string; elapsed_seconds: number; player_distance_metres: number;
-    absolute_turn_degrees: number; final_ball_distance_metres: number; touch_attempts: number; touch_results: Record<string, number> };
+    absolute_turn_degrees: number; final_ball_distance_metres: number; touch_attempts?: number; touch_results?: Record<string, number> };
 export type BehaviourDiagnostics = { state: string; reason?: string; sha256?: string; bytes?: number; episodes?: Summary[]; sampling?: string; limitations?: string };
-export type EvaluationDiagnostics = BehaviourDiagnostics;
+export type PossessionDiagnostics = {
+    schema_version: 2; state: string; reason?: string; sha256?: string;
+    episodes?: PossessionEpisodeSummary[];
+};
+export type EvaluationDiagnostics = (BehaviourDiagnostics & { schema_version?: 1 }) | PossessionDiagnostics;
 type Vec = { x: number; y: number; z: number };
 type State = { elapsed_seconds: number; physics_step: number; player_position: Vec; ball_position: Vec; player_velocity: Vec; ball_velocity: Vec;
     yaw_degrees: number; yaw_rate_radians: number; ball_angular_velocity: Vec; movement: {x:number;y:number}; obstructed: boolean; absolute_turn_degrees: number; desired_facing: Vec; desired_facing_active: boolean; can_touch: boolean; cooldown_seconds: number };
@@ -20,12 +26,23 @@ const fmt = (value: number | undefined, digits = 1) => value != null && Number.i
 const vector = (v: Vec | undefined) => v ? [v.x,v.y,v.z].map(n => fmt(n,2)).join(', ') : '—';
 const speed = (v: Vec | undefined) => v ? Math.hypot(v.x,v.y,v.z) : undefined;
 const title = (value: string) => value.replaceAll('_', ' ');
-const colors = ['#6eb5ff', '#ffbe70', '#bd9cff', '#70dfbf'];
+const appliedTouches = (episode: Summary) => episode.touch_results?.applied ?? (episode.touch_results ? 0 : undefined);
+const touchCount = (count: number | undefined) => count ?? '—';
 
-export function FypEvaluationDiagnostics({ evaluationId, policyId, diagnostics }: {
-    evaluationId: string; policyId?: string; diagnostics?: EvaluationDiagnostics;
+export function FypEvaluationDiagnostics({ evaluationId, policyId, diagnostics, possessionDiagnostics }: {
+    evaluationId: string; policyId?: string; diagnostics?: EvaluationDiagnostics; possessionDiagnostics?: PossessionDiagnostics;
 }) {
-    return <FypBehaviourDiagnostics kind="evaluation" id={evaluationId} policyId={policyId} diagnostics={diagnostics} />;
+    const possession = possessionDiagnostics ?? (diagnostics?.schema_version === 2 ? diagnostics : undefined);
+    if (possession) {
+        return <FypPossessionDiagnostics key={evaluationId} evaluationId={evaluationId} policyId={policyId} diagnostics={possession} />;
+    }
+    if (policyId === 'football-possession') {
+        return <section className="fyp-diagnostics" aria-label="Evaluation diagnostics">
+            <h3>Possession diagnostics</h3><p className="fg-muted">This evaluation has no possession trace.</p>
+        </section>;
+    }
+    return <FypBehaviourDiagnostics kind="evaluation" id={evaluationId} policyId={policyId}
+        diagnostics={diagnostics?.schema_version === 2 ? undefined : diagnostics} />;
 }
 
 export function FypBehaviourDiagnostics({ kind, id, policyId, diagnostics }: {
@@ -67,6 +84,8 @@ export function FypBehaviourDiagnostics({ kind, id, policyId, diagnostics }: {
         {diagnostics?.reason && <p className="fg-muted">{diagnostics.reason}</p>}
     </section>;
     const selected = episodes[episode];
+    const applied = selected ? appliedTouches(selected) : undefined;
+    const rejected = applied !== undefined && selected?.touch_attempts !== undefined ? selected.touch_attempts - applied : undefined;
     const trace = data?.trace;
     const state = trace?.states[Math.min(frame, Math.max(0, trace.states.length - 1))];
     const mean = (key: 'absolute_turn_degrees' | 'player_distance_metres', subset: Summary[]) => subset.length
@@ -89,7 +108,7 @@ export function FypBehaviourDiagnostics({ kind, id, policyId, diagnostics }: {
             <tbody>{ordered.map(e => <tr key={`${e.session_id}:${e.episode}`} aria-selected={e.index === episode}><td><button type="button" aria-pressed={e.index === episode} onClick={() => {
                 if (e.index !== episode) { setData(null); setEpisode(e.index); setObservation(0); setFrame(0); }
             }}>Episode {e.episode}</button></td><td>{e.outcome}</td><td>{fmt(e.elapsed_seconds)}s</td><td>{fmt(e.player_distance_metres, 2)} m</td>
-                <td>{fmt(e.absolute_turn_degrees, 0)}°</td><td>{e.touch_results.applied ?? 0} / {e.touch_attempts}</td></tr>)}</tbody></table></div>
+                <td>{fmt(e.absolute_turn_degrees, 0)}°</td><td>{touchCount(appliedTouches(e))} / {touchCount(e.touch_attempts)}</td></tr>)}</tbody></table></div>
         {selected && <div className="fyp-diagnostic-episode"><h4>Episode {selected.episode} <span>{selected.outcome} · {fmt(selected.elapsed_seconds)}s</span></h4>
             {error ? <div role="alert"><p className="fg-error">{error}</p><button type="button" className="fg-button" onClick={() => setRetry(retry + 1)}>Retry diagnostics</button></div> : !trace ?
                 <p role="status" className="fg-muted">Loading verified episode trace…</p> : <>
@@ -112,7 +131,7 @@ export function FypBehaviourDiagnostics({ kind, id, policyId, diagnostics }: {
                     <Series times={trace.actions.map(a => a.elapsed_seconds)} series={channels.map(c => ({ name: actionNames[c], values: trace.actions.map(a => a.values[c]) }))} domain={[-1,1]} />
                     <div className="fyp-diagnostic-legend">{channels.map((c, i) => <span key={c} style={{ color: colors[i] }}>{actionNames[c]}</span>)}</div>
                 </div></div>
-                <div className="fyp-diagnostic-heading"><h5>Touch events</h5><span>{selected.touch_results.applied ?? 0} applied · {selected.touch_attempts - (selected.touch_results.applied ?? 0)} rejected</span></div>
+                <div className="fyp-diagnostic-heading"><h5>Touch events</h5><span>{touchCount(applied)} applied · {touchCount(rejected)} rejected</span></div>
                 <div className="fyp-diagnostic-table-wrap events"><table className="fyp-diagnostic-table"><thead><tr><th>Time</th><th>Result</th><th>Power</th><th>Local direction (X, Z)</th><th>Impulse (X, Y, Z)</th></tr></thead>
                     <tbody>{trace.touches.map((t,i) => <tr key={i}><td>{fmt(t.elapsed_seconds, 2)}s</td><td>{title(t.result)}</td><td>{fmt(t.power,2)}</td><td>{fmt(t.touch_direction?.x,2)}, {fmt(t.touch_direction?.y,2)}</td><td>{vector(t.impulse)} N·s</td></tr>)}</tbody></table>
                     {!trace.touches.length && <p className="fg-muted">No touch attempts.</p>}</div>
@@ -160,12 +179,4 @@ function Turning({ states }: { states: State[] }) {
 function PlayerSpeed({ states }: { states: State[] }) {
     const values = states.map(s => Math.hypot(s.player_velocity?.x ?? 0, s.player_velocity?.z ?? 0));
     return <Series times={states.map(s => s.elapsed_seconds)} series={[{name:'Horizontal player speed (m/s)', values}]} domain={[0, Math.max(1, ...values)]} />;
-}
-function Series({ times, series, domain }: { times: number[]; series: {name:string;values:number[]}[]; domain:[number,number] }) {
-    const [low,high]=domain, duration=Math.max(.01,...times);
-    return <svg className="fyp-diagnostic-chart" viewBox="0 0 360 135" role="img" aria-label={series.map(s=>s.name).join(', ')}>
-        {[low,(low+high)/2,high].map(v=><g key={v}><line x1="36" x2="350" y1={105-(v-low)*94/(high-low)} y2={105-(v-low)*94/(high-low)} stroke="currentColor" opacity=".12"/><text x="31" y={109-(v-low)*94/(high-low)} textAnchor="end" fill="currentColor" fontSize="9">{fmt(v,0)}</text></g>)}
-        {series.map((s,j)=><polyline key={s.name} points={s.values.map((v,i)=>`${36+times[i]*314/duration},${105-(v-low)*94/(high-low)}`).join(' ')} fill="none" stroke={colors[j]} strokeWidth="1.6"/>)}
-        <text x="36" y="126" fill="currentColor" fontSize="10">0s</text><text x="350" y="126" textAnchor="end" fill="currentColor" fontSize="10">{fmt(duration,2)}s</text>
-    </svg>;
 }

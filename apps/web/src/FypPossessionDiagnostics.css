@@ -1,0 +1,61 @@
+.fyp-possession-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin: 18px 0 24px;
+}
+.fyp-possession-summary > div {
+    border: 1px solid var(--border-color, #30353f);
+    border-radius: 10px;
+    padding: 12px;
+    display: grid;
+    gap: 4px;
+}
+.fyp-possession-summary strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.fyp-possession-summary span { font-size: 13px; }
+.fyp-possession-summary small { font-size: 11px; opacity: .7; }
+.fyp-possession-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.fyp-possession-diagnostics .fyp-diagnostic-panel .fyp-diagnostic-heading { margin: 0 0 10px; gap: 8px; }
+.fyp-possession-diagnostics .fyp-diagnostic-panel .fyp-diagnostic-heading h5 { margin: 0; }
+.fyp-possession-diagnostics .fyp-diagnostic-panel .fyp-diagnostic-heading strong { color: #ffbe70; font-size: 12px; }
+.fyp-possession-ownership {
+    position: relative;
+    display: flex;
+    gap: 0;
+    height: 12px;
+    margin: 12px 4px 0;
+    border-radius: 3px;
+}
+.fyp-possession-ownership button { border: 0; padding: 0; min-width: 0; cursor: pointer; }
+.fyp-possession-ownership span { position: absolute; inset-block: -2px; width: 2px; background: currentColor; pointer-events: none; }
+.fyp-possession-markers { height: 14px; position: relative; margin-inline: 4px; }
+.fyp-possession-marker {
+    position: absolute;
+    top: 4px;
+    width: 9px;
+    height: 9px;
+    border: 1px solid #151822;
+    border-radius: 2px;
+    transform: translateX(-50%) rotate(45deg);
+    background: #70dfbf;
+    cursor: pointer;
+    padding: 0;
+}
+.fyp-possession-marker.kick { background: #ffbe70; }
+.fyp-possession-marker.goal { background: #f4f4ff; }
+.fyp-possession-marker[aria-pressed=true] { outline: 2px solid #f4f4ff; z-index: 1; }
+.fyp-possession-player { display: block; font-size: 12px; margin-top: 12px; }
+.fyp-possession-state {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(106px, 1fr));
+    gap: 10px;
+    font-size: 11px;
+    margin: 16px 0 0;
+}
+.fyp-possession-state dt { opacity: .68; }
+.fyp-possession-state dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; }
+.fyp-possession-reward { border: 1px solid var(--border-color, #30353f); border-radius: 8px; padding: 12px; }
+.fyp-possession-pagination { margin-top: 8px; font-size: 12px; }
+.fyp-possession-physical { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.fyp-possession-physical small { font-size: 11px; opacity: .8; }
+.fyp-possession-diagnostics .fyp-diagnostic-observations .fyp-diagnostic-table-wrap { margin-top: 10px; }

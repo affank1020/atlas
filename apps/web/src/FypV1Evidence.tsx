@@ -1,9 +1,12 @@
 import { FypPagination, FypReadMessage, useFypPage, useFypRead } from './fypHistory';
-import { FypBehaviourDiagnostics, FypEvaluationDiagnostics, type BehaviourDiagnostics } from './FypEvaluationDiagnostics';
+import { FypBehaviourDiagnostics, FypEvaluationDiagnostics, type BehaviourDiagnostics, type EvaluationDiagnostics, type PossessionDiagnostics } from './FypEvaluationDiagnostics';
 import { FypEnvironmentCard, type FypEnvironment } from './FypEnvironmentCatalog';
 
+type Objective = 'NONE' | 'MOVE_TO';
+type ObjectiveMetrics = Partial<Record<Objective, { episodes: number; successes: number; success_rate: number }>>;
 type Episode = { sequence?: number; index?: number; episode?: number; seed?: number; goals?: number; elapsed_seconds?: number; outcome?: string; trainer_connected?: boolean;
-    time_cost_reward?: number; terminal_reward?: number; reward_total?: number; terminal_reward_type?: string };
+    time_cost_reward?: number; approach_progress_reward?: number; terminal_reward?: number; reward_total?: number; terminal_reward_type?: string;
+    objective_type?: Objective; objective_success?: boolean; initial_ball_distance_m?: number; initial_target_distance_m?: number; initial_ball_target_angle_deg?: number };
 type TrainingMetric = { step: number; elapsed_seconds: number; mean_reward: number; mean_group_reward: number };
 export type FypRunSummary = {
     run_id: string; preset: string; steps: number; steps_completed?: number; episodes_completed?: number;
@@ -18,6 +21,7 @@ export type FypRun = FypRunSummary & {
     policy_revision?: number; policy_record_sha256?: string; policy_snapshot?: Record<string, unknown>;
     environment?: FypEnvironment; model_sha256?: string | null; checkpoint_sha256?: string | null;
     diagnostics?: BehaviourDiagnostics;
+    objective_metrics?: ObjectiveMetrics;
     exit_code?: number | null; error?: string;
 };
 export type FypEvaluationSummary = {
@@ -27,7 +31,9 @@ export type FypEvaluationSummary = {
 };
 export type FypEvaluation = FypEvaluationSummary & {
     policy_revision?: number; policy_record_sha256?: string; policy_snapshot?: Record<string, unknown>;
-    diagnostics?: BehaviourDiagnostics; time_scale?: number; evaluation_environment?: FypEnvironment;
+    diagnostics?: EvaluationDiagnostics; time_scale?: number; evaluation_environment?: FypEnvironment;
+    possession_diagnostics?: PossessionDiagnostics;
+    objective_metrics?: ObjectiveMetrics;
     exit_code?: number | null; error?: string;
 };
 export type HistoryRow = FypRunSummary | FypEvaluationSummary;
@@ -99,6 +105,7 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
                 <Record label="Training steps" value={selectedRun.steps.toLocaleString()} />
                 <Record label="Steps completed" value={`${stepsCompleted.toLocaleString()} / ${selectedRun.steps.toLocaleString()}`} />
                 <Record label="Episodes completed" value={selectedRun.episodes_completed} />
+                <ObjectiveSuccess metrics={selectedRun.objective_metrics} />
                 <Record label="Goals scored" value={selectedRun.goals_scored} />
                 <Record label="Mean episode reward" value={selectedRun.mean_reward?.toFixed(4)} />
                 <Record label="Mean episode duration" value={selectedRun.mean_episode_seconds == null ? undefined : `${selectedRun.mean_episode_seconds.toFixed(1)}s`} />
@@ -153,6 +160,7 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
                 <Record label="Finished" value={dateTime(selectedEvaluation.finished_at)} exact={iso(selectedEvaluation.finished_at)} />
                 <Record label={selectedEvaluation.finished_at ? 'Duration' : 'Elapsed'} value={duration(selectedEvaluation.started_at, selectedEvaluation.finished_at)} />
                 <Record label="Episodes" value={`${selectedEvaluation.episodes_completed ?? 0} / ${selectedEvaluation.requested_episodes}`} />
+                <ObjectiveSuccess metrics={selectedEvaluation.objective_metrics} />
                 <Record label="Goals scored" value={selectedEvaluation.goals_scored} />
                 <Record label="Goal rate" value={selectedEvaluation.goal_rate == null ? undefined : `${(selectedEvaluation.goal_rate * 100).toFixed(1)}%`} />
                 <Record label="Evaluation seed" value={selectedEvaluation.seed} />
@@ -171,7 +179,8 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
                 <pre>{JSON.stringify(selectedEvaluation.policy_snapshot, null, 2)}</pre></details>}
             {selectedEvaluation.error && <p className="fg-error">{selectedEvaluation.error}</p>}
             <FypEvaluationDiagnostics key={selectedEvaluation.evaluation_id} evaluationId={selectedEvaluation.evaluation_id}
-                policyId={selectedEvaluation.policy_id} diagnostics={selectedEvaluation.diagnostics} />
+                policyId={selectedEvaluation.policy_id ?? policyId} diagnostics={selectedEvaluation.diagnostics}
+                possessionDiagnostics={selectedEvaluation.possession_diagnostics} />
             <EpisodeBreakdowns policyId={policyId} evaluationId={selectedEvaluation.evaluation_id} live={live} />
     </section>;
 
@@ -240,6 +249,14 @@ function HistoryRows({ history, empty, label, onOpenRun, onOpenEvaluation }: {
     </>;
 }
 
+function ObjectiveSuccess({ metrics }: { metrics?: ObjectiveMetrics }) {
+    return (['NONE', 'MOVE_TO'] as const).map(objective => {
+        const counts = metrics?.[objective];
+        return counts ? <Record key={objective} label={`${objective} success`}
+            value={`${(counts.success_rate * 100).toFixed(1)}% (${counts.successes}/${counts.episodes})`} /> : null;
+    });
+}
+
 function EpisodeBreakdowns({ policyId, runId, evaluationId, live }: {
     policyId: string; runId?: string; evaluationId?: string; live?: boolean;
 }) {
@@ -256,14 +273,18 @@ function EpisodeBreakdowns({ policyId, runId, evaluationId, live }: {
         <div className="fyp-episode-breakdown-list" aria-busy={page.loading}>
             {page.items.map((episode, index) => <details className="fyp-episode-breakdown" key={episode.sequence ?? episode.episode ?? episode.index ?? index}>
                 <summary><strong>Episode {episode.episode ?? episode.index ?? page.index * 25 + index + 1}</strong>
-                    <span>{format(episode.outcome)}</span><span>{episodeDuration(episode.elapsed_seconds)}</span>
+                    <span>{episode.objective_type ? `${episode.objective_type} · ${format(episode.outcome)}` : format(episode.outcome)}</span><span>{episodeDuration(episode.elapsed_seconds)}</span>
                     <span>Total {episode.reward_total == null ? '—' : episode.reward_total.toFixed(4)}</span></summary>
                 <div className="fyp-episode-reward-parts">
                     <Record label="Time cost reward" value={episode.time_cost_reward?.toFixed(4)} />
+                    <Record label="Objective progress reward" value={episode.approach_progress_reward?.toFixed(4)} />
                     <Record label={episode.terminal_reward_type === 'goal' ? 'Goal reward' : 'Terminal reward'} value={episode.terminal_reward?.toFixed(4)} />
                     <Record label="Total reward" value={episode.reward_total?.toFixed(4)} />
                     <Record label="Goals" value={episode.goals} />
                     <Record label="Episode seed" value={episode.seed} />
+                    <Record label="Starting ball distance" value={episode.initial_ball_distance_m?.toFixed(2)} />
+                    <Record label="Starting target distance" value={episode.initial_target_distance_m?.toFixed(2)} />
+                    <Record label="Angle between ball and target" value={episode.initial_ball_target_angle_deg == null ? undefined : `${episode.initial_ball_target_angle_deg.toFixed(1)}°`} />
                 </div>
             </details>)}
         </div>

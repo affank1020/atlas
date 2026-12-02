@@ -65,6 +65,7 @@ export const workspaceOperationSchemas = {
         checkpointMode: z.enum(['fresh', 'resume', 'transfer']).optional(),
         parentRunId: z.string().regex(/^fyp-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/).optional(),
         environmentId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
+        possessionLesson: z.enum(['stationary', 'moving', 'mixed']).optional(),
         initializeFromRunId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/).optional(),
         drill: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/).optional(),
         runId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/).optional(),

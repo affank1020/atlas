@@ -66,6 +66,7 @@ export function footballTrainingApplication(service: Pick<FootballTrainingServic
             action('football_fyp_preflight', 'Check the selected policy against the global FYP Unity Editor heartbeat and environment catalogue.', { policyId: fypPolicyId.optional(), environmentId: fypPolicyId.optional() }, 'fyp_preflight'),
             action('football_fyp_train', 'Train fresh, resume with additional steps, or transfer a compatible checkpoint to a selected curriculum environment.', {
                 policyId: fypPolicyId.optional(), environmentId: fypPolicyId.optional(),
+                possessionLesson: z.enum(['stationary', 'moving', 'mixed']).optional(),
                 checkpointMode: z.enum(['fresh', 'resume', 'transfer']).default('fresh'), parentRunId: fypRunId.optional(),
                 maxSteps: integer.min(2048).max(2_000_000), seed: integer.min(0).max(2147483647),
                 timeScale: z.number().min(1).max(5).optional() }, 'fyp_train'),
@@ -88,11 +89,13 @@ export function footballTrainingApplication(service: Pick<FootballTrainingServic
             action('football_fyp_environments', 'Read the Unity-authored, versioned FYP environment catalogue with setup, episode rules, rewards and scene modifiers.', {}, 'fyp_environments'),
             action('football_fyp_evaluate', 'Run a bounded seeded checkpoint evaluation inside the open FYP Unity Editor. Start it with the FYP scene in Edit Mode, then press Play; no player build is required.', {
                 policyId: fypPolicyId.optional(), runId, environmentId: fypPolicyId.optional(),
+                possessionLesson: z.enum(['stationary', 'moving', 'mixed']).optional(),
                 episodes: integer.min(1).max(100), timeScale: z.number().min(1).max(5).optional(),
                 seed: integer.min(0).max(2147483647) }, 'fyp_evaluate'),
-            action('football_fyp_evaluation_diagnostics', 'Read verified diagnostic summaries and bounded trajectories for one FYP evaluation episode.', {
+            action('football_fyp_evaluation_diagnostics', 'Read verified behaviour diagnostics for one FYP evaluation episode, including a page of possession events if recorded.', {
                 policyId: fypPolicyId.optional(), evaluationId: fypEvaluationId,
-                replayEpisode: integer.min(0).max(99).optional(), offset: integer.min(0).max(10000).optional() }, 'fyp_evaluation_diagnostics'),
+                replayEpisode: integer.min(0).max(99).optional(), offset: integer.min(0).max(10000).optional(),
+                episodeOffset: integer.min(0).max(2_000_000).optional().describe('Starting event index within the selected possession episode') }, 'fyp_evaluation_diagnostics'),
             action('football_fyp_training_diagnostics', 'Read verified behaviour diagnostics for one recorded episode of a FYP training run.', {
                 policyId: fypPolicyId.optional(), runId: fypRunId,
                 replayEpisode: integer.min(0).max(99).optional(), offset: integer.min(0).max(10000).optional() }, 'fyp_training_diagnostics'),
