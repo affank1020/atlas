@@ -188,6 +188,7 @@ export function FypV1Experience() {
     const activePolicy = policies.find(policy => policy.policy_id === selectedPolicyId)
         ?? policies.find(policy => policy.policy_id === 'football-v1') ?? policies[0];
     const policyId = activePolicy?.policy_id ?? selectedPolicyId;
+    const pairedEvaluation = policyId === 'football-direct-selfplay';
     useEffect(() => {
         if (!activePolicy || activePolicy.policy_id === selectedPolicyId) return;
         setSelectedPolicyId(activePolicy.policy_id);
@@ -299,7 +300,8 @@ export function FypV1Experience() {
         !evaluationPreflight.editor_playing && !evaluationPreflight.editor_compiling &&
         !!evaluationPreflight.trainer_available && evaluationHeartbeatFresh &&
         evaluationPreflight.active_scene === evaluationScene?.scene_path;
-    const canEvaluate = !!manifest?.execution_supported && !!evaluationScene && evaluationEditorReady &&
+    const validEpisodeCount = !pairedEvaluation || evaluationEpisodes % 2 === 0;
+    const canEvaluate = !!manifest?.execution_supported && !!evaluationScene && evaluationEditorReady && validEpisodeCount &&
         !operationActive && !busy && !!live.data && !live.error && !evaluationPreflightRead.error && !manifestRead.error;
 
     let readinessMessage = 'Checking Unity status…';
@@ -317,7 +319,10 @@ export function FypV1Experience() {
         readinessMessage = 'FYP Editor operation in progress';
         readinessTone = 'active';
     } else if (!manifest?.available) { readinessMessage = 'FYP policy record unavailable'; readinessTone = 'warning'; }
-    else if (!manifest.execution_supported) { readinessMessage = 'Documentation only · no compatible trainer'; readinessTone = 'pending'; }
+    else if (!manifest.execution_supported) {
+        readinessMessage = preflight.policy_supported ? 'Update the connected Atlas Node to enable this policy' : 'Documentation only · no compatible trainer';
+        readinessTone = 'pending';
+    }
     else if (!preflight.editor_open) { readinessMessage = 'Unity closed · idle'; readinessTone = 'pending'; }
     else if (preflight.editor_playing && preflight.environment_present && preflight.agent_controlled) { readinessMessage = 'Agent control active · manual actions disabled'; readinessTone = 'active'; }
     else if (preflight.editor_playing && preflight.environment_present) { readinessMessage = 'Manual Play · keyboard controlled'; readinessTone = 'active'; }
@@ -388,7 +393,8 @@ export function FypV1Experience() {
         count == null ? (overview.error ? 'Counts unavailable' : 'Loading counts…')
             : `${count} ${label}${count === 1 ? '' : 's'}`;
     const evaluationBlocker = operationActive ? `${activeOperationName} is using the Unity Editor slot.`
-        : live.error || live.loading ? 'Waiting for the shared Editor operation status.'
+        : !validEpisodeCount ? 'Enter an even number of episodes to play each start from both sides.'
+            : live.error || live.loading ? 'Waiting for the shared Editor operation status.'
             : !evaluationEnvironmentId ? 'Select an evaluation environment.'
                 : evaluationPreflightRead.error ? 'Could not read evaluation environment readiness.'
                     : !evaluationPreflight?.editor_open ? 'Open the FYP Unity Editor.'
@@ -409,7 +415,7 @@ export function FypV1Experience() {
     const checkpointBreadcrumb = focusedRun ? checkpointLabel(focusedRun) : 'Checkpoint';
     const breadcrumbTitle = pageTitle;
     const evaluationControls = focusedRun && {
-        episodes: evaluationEpisodes, seed: evaluationSeed,
+        episodes: evaluationEpisodes, seed: evaluationSeed, paired: pairedEvaluation,
         environments: evaluationEnvironments, environmentId: evaluationEnvironmentId,
         onEnvironmentChange: (environmentId: string) => setEvaluationSetup({ runId: focusedRun.run_id, environmentId }),
         lesson: evaluationLessons && evaluationLesson ? {

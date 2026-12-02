@@ -97,7 +97,7 @@ test('successor FYP contract is a separate 25/8 ABI and not a legacy generalist'
     } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('FYP possession policy supports its hybrid ABI and legacy scene relocation', async () => {
+test('FYP possession and self-play support their hybrid ABI alongside the legacy scene', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'atlas-fyp-possession-'));
     const ws = { rootPath: root, name: 'FYP', kind: 'unity', status: 'active' } as Workspace;
     const write = async (filename: string, contents: string) => {
@@ -145,6 +145,13 @@ test('FYP possession policy supports its hybrid ABI and legacy scene relocation'
         'VectorObservationSize: 82', 'm_NumContinuousActions: 5', 'BranchSizes: 0200000003000000',
         'm_BehaviorName: FootballPossession', 'DecisionPeriod: 5',
     ].join('\n');
+    const selfPlayScene = 'Assets/Football/Scenes/DirectSelfPlay3v3.unity';
+    const selfPlay = {
+        ...possession, policy_id: 'football-direct-selfplay', display_name: 'Direct 3v3 Self-Play',
+        contract: { ...possession.contract, behavior_name: 'FootballDirectSelfPlay' },
+        trainer: { ...possession.trainer, config_path: 'Training/football_direct_selfplay.yaml' },
+        curriculum: [{ scene_path: selfPlayScene }],
+    };
     try {
         await write('Training/policies/football-v1.json', JSON.stringify(v1));
         await write('Training/policies/football-possession.json', JSON.stringify(possession));
@@ -160,6 +167,9 @@ test('FYP possession policy supports its hybrid ABI and legacy scene relocation'
         await write('Assets/Football/Prefabs/PossessionPlayer.prefab', 'possession player fixture');
         await write(legacyScene, '%YAML 1.1');
         await write(possessionScene, sceneAbi);
+        await write('Training/policies/football-direct-selfplay.json', JSON.stringify(selfPlay));
+        await write(selfPlay.trainer.config_path, 'behaviors:\n  FootballDirectSelfPlay:\n    trainer_type: poca');
+        await write(selfPlayScene, sceneAbi.replace('FootballPossession', 'FootballDirectSelfPlay'));
 
         const v1Manifest = fypManifest(ws, 'football-v1');
         assert.equal(v1Manifest.execution_supported, true);
@@ -169,6 +179,15 @@ test('FYP possession policy supports its hybrid ABI and legacy scene relocation'
         assert.equal(possessionManifest.execution_supported, true);
         assert.equal(possessionManifest.contract.scene, possessionScene);
         assert.deepEqual(possessionManifest.contract.actions.discrete_branches, [2, 3]);
+        const selfPlayManifest = fypManifest(ws, 'football-direct-selfplay');
+        assert.equal(selfPlayManifest.execution_supported, true);
+        assert.equal(selfPlayManifest.contract.scene, selfPlayScene);
+        assert.deepEqual(selfPlayManifest.contract.actions, { continuous: 5, discrete_branches: [2, 3] });
+        const oddEvaluation = workspaceOperationSchemas.football_control.parse({
+            action: 'fyp_evaluate', workspaceId: '861c6a57-2259-400a-9d03-20bc72942b11',
+            runId: 'fyp-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', policyId: 'football-direct-selfplay', episodes: 3, seed: 1101,
+        });
+        await assert.rejects(fypOperation(ws, oddEvaluation), /even episode count/);
 
         await write(possessionScene, sceneAbi.replace('BranchSizes: 0200000003000000', 'BranchSizes: 0200000002000000'));
         assert.throws(() => fypManifest(ws, 'football-possession'), (err: any) => err.code === 'DRIVER_UNAVAILABLE');
