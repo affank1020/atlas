@@ -43,7 +43,7 @@ type Detail = {
     observation_channels: { name: string; start: number; size: number; components?: string[]; encoding?: string; frame?: string }[];
     possession_trace: {
         start: { owner_id: number; initial_ball_speed_mps: number; initial_ball_distance_m: number };
-        end: { time_cost_reward: number; acquisition_reward: number; terminal_reward: number; reward_total: number };
+        end: { time_cost_reward: number; acquisition_reward: number; goal_progress_reward?: number; terminal_reward: number; reward_total: number };
         states: State[]; actions: Action[]; events: TraceEvent[];
         markers: (TraceEvent & { event_index: number })[]; ownership_changes: OwnershipChange[];
         event_offset: number; event_page_size: number;
@@ -283,6 +283,8 @@ function PossessionEpisode({ evaluationId, policyId, episodeIndex, episode, trac
             <dl className="fyp-possession-state fyp-possession-reward" aria-label="Episode reward components">
                 <div><dt>Time cost</dt><dd>{fmt(trace.end.time_cost_reward, 4)}</dd></div>
                 <div><dt>Acquisition reward</dt><dd>{fmt(trace.end.acquisition_reward, 4)}</dd></div>
+                {trace.end.goal_progress_reward !== undefined &&
+                    <div><dt>Ball-to-goal progress reward</dt><dd>{fmt(trace.end.goal_progress_reward, 4)}</dd></div>}
                 <div><dt>Terminal reward</dt><dd>{fmt(trace.end.terminal_reward, 4)}</dd></div>
                 <div><dt>Total reward</dt><dd>{fmt(trace.end.reward_total, 4)}</dd></div>
             </dl>

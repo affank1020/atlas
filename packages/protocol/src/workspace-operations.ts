@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { fypPossessionLessonNames } from './fyp-possession.js';
 const scope = { projectId: z.string().uuid().optional(), workspaceId: z.string().uuid() };
 const client = { client: z.string().trim().min(1).max(200).optional() };
 const file = z.string().min(1).max(4096);
 const directory = z.string().max(4096).default('');
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().max(512 * 1024);
+export const fypPossessionLesson = z.enum(fypPossessionLessonNames);
 export const workspaceOperationSchemas = {
     workspace_list_files: z.object({ ...scope, ...client, path: directory, depth: z.number().int().min(0).max(20).default(4), limit: z.number().int().min(1).max(2000).default(500) }).strict(),
     workspace_read_file: z.object({ ...scope, ...client, path: file }).strict(),
@@ -65,7 +67,7 @@ export const workspaceOperationSchemas = {
         checkpointMode: z.enum(['fresh', 'resume', 'transfer']).optional(),
         parentRunId: z.string().regex(/^fyp-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/).optional(),
         environmentId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
-        possessionLesson: z.enum(['stationary', 'moving', 'mixed']).optional(),
+        possessionLesson: fypPossessionLesson.optional(),
         initializeFromRunId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/).optional(),
         drill: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/).optional(),
         runId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/).optional(),

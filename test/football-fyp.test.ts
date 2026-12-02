@@ -3,10 +3,30 @@ import test from 'node:test';
 import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import type { Workspace } from '../packages/protocol/src/workspace.js';
 import { fypManifest, fypOperation } from '../apps/node/src/capabilities/football-fyp.js';
 import { footballControl } from '../apps/node/src/capabilities/football.js';
 import { workspaceOperationSchemas } from '../packages/protocol/src/workspace-operations.js';
+
+async function writeLegacyFypFixture(root: string) {
+    const scene = 'Assets/Football/Scenes/OpenGoalClose.unity';
+    const files = {
+        'Training/atlas_contract.json': JSON.stringify({
+            contract_id: 'fyp-football-v1', behavior: 'FootballV1',
+            observations: { size: 25 }, actions: { continuous: 8 },
+            trainer_kind: 'poca', source_project: 'affank1020/FYP', scene,
+        }),
+        'Training/football_v1.yaml': 'behaviors:\n  FootballV1:\n    trainer_type: poca',
+        'Assets/Football/Prefabs/Player.prefab': 'VectorObservationSize: 25\nm_NumContinuousActions: 8\nm_BehaviorName: FootballV1',
+        [scene]: '%YAML 1.1',
+    };
+    await Promise.all(Object.entries(files).map(async ([filename, contents]) => {
+        const file = path.join(root, filename);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, contents);
+    }));
+}
 
 test('successor FYP contract is a separate 25/8 ABI and not a legacy generalist', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'atlas-fyp-contract-'));
@@ -17,16 +37,7 @@ test('successor FYP contract is a separate 25/8 ABI and not a legacy generalist'
         await writeFile(file, contents);
     };
     try {
-        await write('Training/atlas_contract.json', JSON.stringify({
-            contract_id: 'fyp-football-v1', behavior: 'FootballV1',
-            observations: { size: 25 }, actions: { continuous: 8 },
-            trainer_kind: 'poca', source_project: 'affank1020/FYP',
-            scene: 'Assets/Football/Scenes/OpenGoalClose.unity',
-        }));
-        await write('Assets/Football/Prefabs/Player.prefab',
-            'VectorObservationSize: 25\nm_NumContinuousActions: 8\nm_BehaviorName: FootballV1');
-        await write('Training/football_v1.yaml', 'behaviors:\n  FootballV1:\n    trainer_type: poca');
-        await write('Assets/Football/Scenes/OpenGoalClose.unity', '%YAML 1.1');
+        await writeLegacyFypFixture(root);
         assert.equal((fypManifest(ws) as any).contract.behavior, 'FootballV1');
         assert.equal((fypManifest(ws) as any).contract.observations.size, 25);
         assert.equal((fypManifest(ws) as any).contract.actions.continuous, 8);
@@ -180,5 +191,40 @@ test('FYP operation refuses missing source bridge and unsafe training arguments'
             workspaceId: '861c6a57-2259-400a-9d03-20bc72942b11',
             action: 'fyp_train', command: '/bin/sh',
         }).success, false);
+    } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('FYP possession operations pass the lesson to the bridge and reject cross-stage lessons', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'atlas-fyp-lessons-'));
+    const ws = { rootPath: root, name: 'FYP', kind: 'unity', status: 'active' } as Workspace;
+    const workspaceId = '861c6a57-2259-400a-9d03-20bc72942b11';
+    const runId = 'fyp-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+    const input = { workspaceId, policyId: 'football-possession', seed: 63 };
+    const operate = (request: Record<string, unknown>) => fypOperation(ws, workspaceOperationSchemas.football_control.parse(request));
+    try {
+        await writeLegacyFypFixture(root);
+        await writeFile(path.join(root, 'Training/atlas_fyp.py'), [
+            'import json, sys',
+            'args = sys.argv[1:]',
+            'print(json.dumps({"ready_to_train": True} if args[0] == "preflight" else {"state": "completed", "args": args}))',
+        ].join('\n'));
+        const training = { ...input, action: 'fyp_train', maxSteps: 2048, environmentId: 'finish-from-possession' };
+        const evaluating = { ...input, action: 'fyp_evaluate', runId, episodes: 10, environmentId: 'acquire-and-finish' };
+        await assert.rejects(operate({ ...training, possessionLesson: 'mixed' }), { code: 'INVALID_ARGUMENT' });
+        await assert.rejects(operate({ ...evaluating, possessionLesson: 'recovery' }), { code: 'INVALID_ARGUMENT' });
+        await assert.rejects(operate({ ...training, policyId: 'football-v1', possessionLesson: 'intro' }), { code: 'INVALID_ARGUMENT' });
+        for (const [operation, lesson, command] of [[training, 'expanded', 'train'], [evaluating, 'moving', 'evaluate']] as const) {
+            const { ticket } = await operate({ ...operation, possessionLesson: lesson }) as { ticket: string };
+            const statusRequest = { workspaceId, action: 'fyp_task_status', runId: ticket };
+            type Status = { result?: { args: string[] }; status: string };
+            let status = await operate(statusRequest) as Status;
+            for (let attempts = 0; attempts < 50 && !status.result; attempts++) {
+                await setTimeout(20);
+                status = await operate(statusRequest) as Status;
+            }
+            assert.equal(status.status, 'completed');
+            assert.equal(status.result?.args[0], command);
+            assert.deepEqual(status.result?.args.slice(-2), ['--lesson', lesson]);
+        }
     } finally { await rm(root, { recursive: true, force: true }); }
 });

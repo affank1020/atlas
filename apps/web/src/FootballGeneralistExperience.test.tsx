@@ -151,6 +151,7 @@ test('checkpoint, run history, and environment pages use their current layouts',
     expect(await screen.findByRole('button', { name: /T1Smoke run/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start evaluation' })).toBeDisabled();
     expect(screen.getByLabelText('FYP evaluation episodes')).toBeInTheDocument();
+    expect(screen.queryByLabelText('FYP evaluation possession lesson')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /T1Smoke run/ }));
     expect(await screen.findByRole('heading', { name: /Smoke run/ })).toBeInTheDocument();
@@ -265,6 +266,59 @@ test('starting an evaluation from a checkpoint returns to Home', async () => {
         policyId: 'football-v1', runId: 'run-smoke', environmentId: 'open-goal-close',
         episodes: 10, seed: 515, timeScale: 1,
     });
+});
+
+test('possession evaluation offers lessons for the selected environment and submits the chosen lesson', async () => {
+    const finishing = { ...environments[0], environment_id: 'finish-from-possession', name: 'Finish from possession',
+        scene_path: 'Assets/Football/Scenes/FinishFromPossession.unity' };
+    const acquisition = { ...environments[0], environment_id: 'acquire-and-finish', name: 'Acquire and finish',
+        scene_path: 'Assets/Football/Scenes/AcquireAndFinish.unity' };
+    const possession = { ...policy, policy_id: 'football-possession', curriculum: [finishing, acquisition] };
+    const run = { ...runs[0], environment: finishing, possession_lesson: 'intro' };
+    const evaluation = { ...evaluations[0], evaluation_environment: finishing, possession_lesson: 'expanded' };
+    window.history.replaceState(null, '', '/#/?policy=football-possession&fypPage=checkpoint&checkpoint=run-smoke');
+    vi.mocked(callTool).mockImplementation(async (name, input) => {
+        if (name === 'football_fyp_policies') return [possession] as never;
+        if (name === 'football_fyp_manifest') return { ...manifest, policy: possession } as never;
+        if (name === 'football_fyp_environments') return [finishing, acquisition] as never;
+        if (name === 'football_fyp_run_detail') return run as never;
+        if (name === 'football_fyp_evaluation_detail') return evaluation as never;
+        if (name === 'football_fyp_preflight') return { ...readyPreflight, active_scene: finishing.scene_path } as never;
+        if (name === 'football_fyp_evaluate' || name === 'football_fyp_task_status')
+            return { ticket: 'ticket-eval-1', action: 'fyp_evaluate', status: 'accepted' } as never;
+        const history = historyToolResult(name, input);
+        if (history !== undefined) return history as never;
+        throw new Error('Unexpected tool: ' + name);
+    });
+    render(<FootballGeneralistExperience />);
+    const lesson = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'FYP evaluation possession lesson' });
+    const environment = screen.getByRole('combobox', { name: 'FYP evaluation environment' });
+    expect(Array.from(lesson.options, option => option.value)).toEqual(['intro', 'recovery', 'expanded', 'full']);
+    expect(lesson).toHaveValue('full');
+    fireEvent.change(lesson, { target: { value: 'recovery' } });
+    fireEvent.change(environment, { target: { value: 'acquire-and-finish' } });
+    expect(Array.from(lesson.options, option => option.value)).toEqual(['stationary', 'moving', 'mixed']);
+    expect(lesson).toHaveValue('mixed');
+    fireEvent.change(lesson, { target: { value: 'moving' } });
+    fireEvent.change(environment, { target: { value: 'finish-from-possession' } });
+    expect(lesson).toHaveValue('full');
+    fireEvent.change(lesson, { target: { value: 'expanded' } });
+    const start = screen.getByRole('button', { name: 'Start evaluation' });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(callTool).toHaveBeenCalledWith('football_fyp_evaluate', {
+        policyId: 'football-possession', runId: 'run-smoke', environmentId: 'finish-from-possession',
+        possessionLesson: 'expanded', episodes: 10, seed: 515, timeScale: 1,
+    }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /Recent Runs/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /T1Smoke run/ }));
+    const trainingReceipt = await screen.findByRole('region', { name: 'Training run details' });
+    expect(within(trainingReceipt).getByText('Possession lesson').parentElement).toHaveTextContent('intro');
+    fireEvent.click(screen.getByRole('button', { name: 'Recent Runs' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Evaluation.*10\/10 episodes/ }));
+    const evaluationReceipt = await screen.findByRole('region', { name: 'Evaluation details' });
+    expect(within(evaluationReceipt).getByText('Possession lesson').parentElement).toHaveTextContent('expanded');
 });
 
 test.each([

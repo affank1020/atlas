@@ -8,6 +8,7 @@
   },
   "exports": {
     "./dev-tasks": "./dist/dev-tasks.js",
+    "./fyp-possession": "./dist/fyp-possession.js",
     "./workspace": "./dist/workspace.js",
     "./workspace-operations": "./dist/workspace-operations.js",
     "./runtime": "./dist/runtime.js",

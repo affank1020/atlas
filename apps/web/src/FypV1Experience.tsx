@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { fypPossessionLessons } from '@atlas/protocol/fyp-possession';
 import { callTool } from './api';
 import { FypV1Evidence, TrainingEvidenceCard, type FypRun, type FypRunSummary, type FypEvaluation, type FypEvaluationSummary, type HistoryRow } from './FypV1Evidence';
 import { FypPagination, FypReadMessage, useFypPage, useFypRead, type FypPageResult } from './fypHistory';
@@ -129,7 +130,7 @@ export function FypV1Experience() {
     const [evaluationSeed, setEvaluationSeed] = useState(515);
     const [evaluationEpisodes, setEvaluationEpisodes] = useState(10);
     const [evaluationTimeScale, setEvaluationTimeScale] = useState(1);
-    const [evaluationEnvironmentId, setEvaluationEnvironmentId] = useState('');
+    const [evaluationSetup, setEvaluationSetup] = useState<{ runId: string; environmentId: string; lesson?: string }>();
     const [busy, setBusy] = useState('');
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
@@ -235,14 +236,13 @@ export function FypV1Experience() {
         ? { ...runDetail.data, notes: savedNotes.notes } : runDetail.data;
     const evaluationEnvironments = (environments.data ?? []).filter(environment =>
         activePolicy?.curriculum?.some(stage => stage.environment_id === environment.environment_id && stage.status !== 'proposed'));
-    useEffect(() => {
-        const trainingEnvironmentId = focusedRun?.environment?.environment_id;
-        if (trainingEnvironmentId) setEvaluationEnvironmentId(trainingEnvironmentId);
-    }, [focusedRun?.run_id, focusedRun?.environment?.environment_id]);
-    useEffect(() => {
-        if (!evaluationEnvironmentId && !focusedRun?.environment?.environment_id && evaluationEnvironments.length)
-            setEvaluationEnvironmentId(evaluationEnvironments[0].environment_id);
-    }, [evaluationEnvironmentId, evaluationEnvironments, focusedRun?.environment?.environment_id]);
+    const selectedSetup = evaluationSetup?.runId === focusedRun?.run_id ? evaluationSetup : undefined;
+    const evaluationEnvironmentId = selectedSetup?.environmentId ?? focusedRun?.environment?.environment_id
+        ?? evaluationEnvironments[0]?.environment_id ?? '';
+    const evaluationScene = evaluationEnvironments.find(environment => environment.environment_id === evaluationEnvironmentId);
+    const evaluationLessons = fypPossessionLessons(policyId, evaluationScene?.environment_id);
+    const evaluationLesson = evaluationLessons?.options.find(lesson => lesson === selectedSetup?.lesson)
+        ?? evaluationLessons?.evaluationDefault;
     const evaluationPreflightRead = useFypRead<FypPreflight>('football_fyp_preflight',
         activePolicy && evaluationEnvironmentId && (page === 'checkpoint' || page === 'evaluations')
             ? { ...policyInput, environmentId: evaluationEnvironmentId } : null, 3000);
@@ -293,7 +293,6 @@ export function FypV1Experience() {
     const editorReady = !!manifest?.execution_supported && !!preflight?.policy_supported && !!preflight?.ready_to_train && !!preflight.editor_open && sceneMatches &&
         !preflight.editor_compiling && !!preflight.trainer_available && !preflight.editor_playing && heartbeatFresh;
     const operationActive = !!activeTicket || live.data?.busy === true || !!activeRun || !!activeEvaluation;
-    const evaluationScene = evaluationEnvironments.find(environment => environment.environment_id === evaluationEnvironmentId);
     const evaluationHeartbeatFresh = evaluationPreflight?.heartbeat_age_seconds != null &&
         evaluationPreflight.heartbeat_age_seconds <= HEARTBEAT_MAX_AGE_SECONDS;
     const evaluationEditorReady = !!evaluationPreflight?.ready_to_train && !!evaluationPreflight.editor_open &&
@@ -342,10 +341,14 @@ export function FypV1Experience() {
         : activeTicket?.action === 'fyp_evaluate' ? 'Checkpoint evaluation'
             : activeTicket?.action === 'fyp_train' ? 'Training run' : operationActive ? 'Editor operation' : '';
     const activeOperationState = activeRun?.state ?? activeEvaluation?.state ?? activeTicket?.status ?? 'requested';
-    const evaluateRun = async (runId: string, environmentId: string) => {
+    const evaluateRun = async (runId: string) => {
         setBusy(`evaluate:${runId}`); setError(''); setNotice('');
         try {
-            const response = await callTool<FypTicket>('football_fyp_evaluate', { policyId, runId, environmentId, episodes: evaluationEpisodes, seed: evaluationSeed, timeScale: evaluationTimeScale });
+            const response = await callTool<FypTicket>('football_fyp_evaluate', {
+                policyId, runId, environmentId: evaluationEnvironmentId,
+                ...(evaluationLesson ? { possessionLesson: evaluationLesson } : {}),
+                episodes: evaluationEpisodes, seed: evaluationSeed, timeScale: evaluationTimeScale,
+            });
             setTicket(response);
             setNotice('Evaluation request accepted. Home will show the operation status while Unity connects.');
             navigate({ page: 'home', checkpointId: null });
@@ -405,6 +408,21 @@ export function FypV1Experience() {
                     : page === 'environment' ? environmentName ?? 'Environment details' : 'Environments';
     const checkpointBreadcrumb = focusedRun ? checkpointLabel(focusedRun) : 'Checkpoint';
     const breadcrumbTitle = pageTitle;
+    const evaluationControls = focusedRun && {
+        episodes: evaluationEpisodes, seed: evaluationSeed,
+        environments: evaluationEnvironments, environmentId: evaluationEnvironmentId,
+        onEnvironmentChange: (environmentId: string) => setEvaluationSetup({ runId: focusedRun.run_id, environmentId }),
+        lesson: evaluationLessons && evaluationLesson ? {
+            options: evaluationLessons.options, value: evaluationLesson,
+            onChange: (lesson: string) => setEvaluationSetup({ runId: focusedRun.run_id, environmentId: evaluationEnvironmentId, lesson }),
+        } : undefined,
+        onEpisodesChange: (value: number) => setEvaluationEpisodes(Math.max(1, Math.min(100, Math.floor(value || 1)))),
+        onSeedChange: (value: number) => setEvaluationSeed(Math.max(0, Math.min(2147483647, Math.floor(value || 0)))),
+        canStart: canEvaluate, starting: busy === `evaluate:${focusedRun.run_id}`, blocker: evaluationBlocker,
+        timeScale: evaluationTimeScale, onTimeScaleChange: setEvaluationTimeScale,
+        operationActive, onViewHome: () => navigate({ page: 'home', checkpointId: null }),
+        onStart: () => void evaluateRun(focusedRun.run_id),
+    };
 
     return <div className="fg-stack fyp-experience" aria-label="FYP Football editor-first training">
         {error && <p className="fg-error" role="alert">{error}</p>}
@@ -659,17 +677,7 @@ export function FypV1Experience() {
             </section>
             <FypV1Evidence policyId={policyId} mode="evaluations" history={evaluationHistory} onRefreshHistory={latestEvaluation.refresh}
                 onOpenEvaluation={evaluation => openEvaluation(evaluation, 'checkpoint')}
-                onOpenEnvironment={openEnvironment}
-                evaluationControls={{ episodes: evaluationEpisodes, seed: evaluationSeed,
-                    environments: evaluationEnvironments, environmentId: evaluationEnvironmentId,
-                    onEnvironmentChange: setEvaluationEnvironmentId,
-                    onEpisodesChange: value => setEvaluationEpisodes(Math.max(1, Math.min(100, Math.floor(value || 1)))),
-                    onSeedChange: value => setEvaluationSeed(Math.max(0, Math.min(2147483647, Math.floor(value || 0)))),
-                    canStart: canEvaluate, starting: busy === `evaluate:${focusedRun.run_id}`,
-                    blocker: evaluationBlocker,
-                    timeScale: evaluationTimeScale, onTimeScaleChange: setEvaluationTimeScale,
-                    operationActive, onViewHome: () => navigate({ page: 'home', checkpointId: null }),
-                    onStart: () => void evaluateRun(focusedRun.run_id, evaluationEnvironmentId) }} />
+                onOpenEnvironment={openEnvironment} evaluationControls={evaluationControls} />
         </>}
 
         {page === 'runs' && <>
@@ -685,15 +693,7 @@ export function FypV1Experience() {
             onOpenCheckpoint={runId => navigate({ page: 'checkpoint', checkpointId: runId })} />}
         {page === 'evaluations' && focusedRun && <FypV1Evidence policyId={policyId} mode="evaluations" history={evaluationHistory}
             onOpenEvaluation={evaluation => openEvaluation(evaluation, 'evaluations')}
-            evaluationControls={{ episodes: evaluationEpisodes, seed: evaluationSeed,
-                environments: evaluationEnvironments, environmentId: evaluationEnvironmentId,
-                onEnvironmentChange: setEvaluationEnvironmentId,
-                onEpisodesChange: value => setEvaluationEpisodes(Math.max(1, Math.min(100, Math.floor(value || 1)))),
-                onSeedChange: value => setEvaluationSeed(Math.max(0, Math.min(2147483647, Math.floor(value || 0)))),
-                canStart: canEvaluate, starting: busy === `evaluate:${selectedRunId}`, blocker: evaluationBlocker,
-                timeScale: evaluationTimeScale, onTimeScaleChange: setEvaluationTimeScale,
-                operationActive, onViewHome: () => navigate({ page: 'home', checkpointId: null }),
-                onStart: () => selectedRunId && void evaluateRun(selectedRunId, evaluationEnvironmentId) }} />}
+            evaluationControls={evaluationControls} />}
         {page === 'evaluation' && <>
             <FypReadMessage label="Evaluation receipt" read={evaluationDetail} />
             {focusedEvaluation && runDetail.error && <FypReadMessage label="Linked training receipt" read={runDetail} />}

@@ -211,3 +211,21 @@ test('FYP operations refuse to silently fall back to the legacy Unity workspace'
     await assert.rejects(apps.invoke('football_fyp_manifest', {}), /Register the new FYP Unity checkout/);
     await assert.rejects(apps.invoke('football_fyp_build', {}), /Register the new FYP Unity checkout/);
 });
+
+test('FYP training and evaluation tools forward both stages of possession lessons', async () => {
+    const { apps, invocations } = harness({ includeFyp: true });
+    const runId = 'fyp-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+    for (const [environmentId, lessons] of [
+        ['finish-from-possession', ['intro', 'recovery', 'expanded', 'full']],
+        ['acquire-and-finish', ['stationary', 'moving', 'mixed']],
+    ] as const) {
+        for (const possessionLesson of lessons) {
+            const input = { policyId: 'football-possession', environmentId, possessionLesson, seed: 63 };
+            await apps.invoke('football_fyp_train', { ...input, maxSteps: 2048 });
+            assert.equal(workspaceOperationSchemas.football_control.parse(invocations.at(-1)[2]).possessionLesson, possessionLesson);
+            await apps.invoke('football_fyp_evaluate', { ...input, runId, episodes: 10 });
+            assert.equal(workspaceOperationSchemas.football_control.parse(invocations.at(-1)[2]).possessionLesson, possessionLesson);
+        }
+    }
+    await assert.rejects(apps.invoke('football_fyp_evaluate', { possessionLesson: 'unknown', runId, episodes: 10, seed: 63 }));
+});

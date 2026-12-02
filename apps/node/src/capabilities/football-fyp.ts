@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AtlasError } from '@atlas/protocol/errors';
+import { fypPossessionLessons } from '@atlas/protocol/fyp-possession';
 import type { Workspace } from '@atlas/protocol/workspace';
 import { workspaceOperationSchemas } from '@atlas/protocol/workspace-operations';
 
@@ -371,8 +372,11 @@ export async function fypOperation(workspace: Workspace, x: Input): Promise<unkn
     if (x.action === 'fyp_manifest') return fypManifest(workspace, x.policyId ?? DEFAULT_POLICY_ID);
     const environmentArgs = x.environmentId ? ['--environment-id', x.environmentId] : [];
     const lessonArgs = x.possessionLesson ? ['--lesson', x.possessionLesson] : [];
-    if (x.possessionLesson && (x.policyId !== 'football-possession' || x.environmentId !== 'acquire-and-finish'))
-        throw new AtlasError('Possession lessons can only be selected for Stage 1B.', 'INVALID_ARGUMENT');
+    if (x.possessionLesson) {
+        const lessons = fypPossessionLessons(x.policyId, x.environmentId);
+        if (!lessons?.options.includes(x.possessionLesson))
+            throw new AtlasError('For football-possession, choose intro, recovery, expanded or full with finish-from-possession, or stationary, moving or mixed with acquire-and-finish.', 'INVALID_ARGUMENT');
+    }
     if (x.action === 'fyp_preflight') return python(workspace, ['preflight', ...policyArgs, ...environmentArgs]);
     if (x.action === 'fyp_runs') return python(workspace, ['runs', ...policyArgs]);
     if (x.action === 'fyp_run_metrics') {
