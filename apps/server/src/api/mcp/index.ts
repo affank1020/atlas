@@ -128,11 +128,6 @@ export function createMcpTransport(services: TransportServices, oauthScope?: str
         'code_reviews_publish_github',
     ];
     const prioritized = new Set([...fypEvidencePriorityNames, ...generalistPriorityNames, ...codeReviewPriorityNames]);
-    for (const name of fypEvidencePriorityNames) {
-        const definition = appTools.find(candidate => candidate.name === name);
-        if (!definition) throw new Error(`Required FYP evidence MCP tool missing from Application registry: ${name}`);
-        tool(definition.name, definition.description, definition.inputSchema);
-    }
     for (const name of generalistPriorityNames) {
         const definition = appTools.find(candidate => candidate.name === name);
         if (!definition) throw new Error(`Required generalist MCP tool missing from Application registry: ${name}`);
@@ -145,6 +140,18 @@ export function createMcpTransport(services: TransportServices, oauthScope?: str
         for (const name of codeReviewPriorityNames) {
             const definition = appTools.find(candidate => candidate.name === name);
             if (!definition) throw new Error(`Required Code Reviews MCP tool missing from Application registry: ${name}`);
+            tool(definition.name, definition.description, definition.inputSchema);
+        }
+    }
+
+    // Optional in partial Application registries used by service clients and
+    // tests, but complete in production when the Football Training app exists.
+    // Keep after the established generalist and Code Reviews prefixes while
+    // still ahead of the large generic MCP catalogue.
+    if (fypEvidencePriorityNames.some(name => appTools.some(candidate => candidate.name === name))) {
+        for (const name of fypEvidencePriorityNames) {
+            const definition = appTools.find(candidate => candidate.name === name);
+            if (!definition) throw new Error(`Required FYP evidence MCP tool missing from Application registry: ${name}`);
             tool(definition.name, definition.description, definition.inputSchema);
         }
     }
