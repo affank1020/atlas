@@ -6,7 +6,7 @@ import './FypPossessionDiagnostics.css';
 export type PossessionEpisodeSummary = {
     episode: number; seed: number; outcome: string; possession_start: 'held' | 'stationary' | 'moving';
     elapsed_seconds: number; first_acquisition_seconds: number; kick_attempts: number; applied_kicks: number;
-    sprint_seconds: number; possession_seconds: number; reward_total: number;
+    sprint_seconds: number; possession_seconds: number; reward_total: number; event_count?: number;
 };
 type Diagnostics = { state: string; reason?: string; sha256?: string; episodes?: PossessionEpisodeSummary[] };
 type Vec = { x: number; y: number; z: number };
