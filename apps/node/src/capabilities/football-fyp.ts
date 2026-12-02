@@ -370,6 +370,9 @@ export async function fypOperation(workspace: Workspace, x: Input): Promise<unkn
     if (x.action === 'fyp_policies') return fypPolicyRecords(workspace);
     if (x.action === 'fyp_manifest') return fypManifest(workspace, x.policyId ?? DEFAULT_POLICY_ID);
     const environmentArgs = x.environmentId ? ['--environment-id', x.environmentId] : [];
+    const lessonArgs = x.possessionLesson ? ['--lesson', x.possessionLesson] : [];
+    if (x.possessionLesson && (x.policyId !== 'football-possession' || x.environmentId !== 'acquire-and-finish'))
+        throw new AtlasError('Possession lessons can only be selected for Stage 1B.', 'INVALID_ARGUMENT');
     if (x.action === 'fyp_preflight') return python(workspace, ['preflight', ...policyArgs, ...environmentArgs]);
     if (x.action === 'fyp_runs') return python(workspace, ['runs', ...policyArgs]);
     if (x.action === 'fyp_run_metrics') {
@@ -400,7 +403,8 @@ export async function fypOperation(workspace: Workspace, x: Input): Promise<unkn
             !Number.isInteger(observation) || observation < 0 || observation > 10000)
             throw new AtlasError('Invalid FYP diagnostic sample selection.', 'INVALID_ARGUMENT');
         return python(workspace, [training ? 'training-diagnostics' : 'evaluation-diagnostics', training ? '--run-id' : '--evaluation-id', id,
-            '--episode-index', String(episode), '--observation-index', String(observation), ...policyArgs]);
+            '--episode-index', String(episode), '--observation-index', String(observation),
+            ...(!training && x.episodeOffset ? ['--event-offset', String(x.episodeOffset)] : []), ...policyArgs]);
     }
     if (x.action === 'fyp_evaluations') return python(workspace, ['evaluations', ...policyArgs]);
     if (x.action === 'fyp_environments') return python(workspace, ['environments']);
@@ -432,7 +436,7 @@ export async function fypOperation(workspace: Workspace, x: Input): Promise<unkn
         const runId = 'fyp-' + randomUUID();
         return launch(workspace, 'fyp_train',
             ['train', '--run-id', runId, '--max-steps', String(steps),
-                '--time-scale', String(timeScale), '--seed', String(x.seed), ...policyArgs, ...environmentArgs, ...checkpointArgs], runId);
+                '--time-scale', String(timeScale), '--seed', String(x.seed), ...policyArgs, ...environmentArgs, ...checkpointArgs, ...lessonArgs], runId);
     }
     if (x.action === 'fyp_evaluate') {
         if (!x.runId || !/^fyp-[a-f0-9-]{36}$/.test(x.runId) ||
@@ -448,7 +452,7 @@ export async function fypOperation(workspace: Workspace, x: Input): Promise<unkn
         return launch(workspace, 'fyp_evaluate',
             ['evaluate', '--evaluation-id', evaluationId, '--run-id', x.runId,
                 '--episodes', String(x.episodes), '--time-scale', String(timeScale), '--seed', String(x.seed),
-                ...policyArgs, ...environmentArgs], x.runId);
+                ...policyArgs, ...environmentArgs, ...lessonArgs], x.runId);
     }
     throw new AtlasError('Unsupported FYP operation.', 'INVALID_ARGUMENT');
 }

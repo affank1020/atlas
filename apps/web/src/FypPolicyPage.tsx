@@ -11,7 +11,7 @@ export type FypPolicy = {
         contract_id: string;
         behavior_name: string;
         observations: { size: number; stacked_vectors: number; reference_frame: string; entity_capacity?: Record<string, unknown>; channels: { name: string; start: number; size: number; components: string[]; encoding: string; frame?: string; scale_divisor?: number; missing_value?: unknown; details?: Record<string, unknown> }[] };
-        actions: { continuous_count: number; discrete_branches: number[]; channels: { name: string; index: number; range: number[]; meaning: string }[] };
+        actions: { continuous_count: number; discrete_branches: number[]; channels: { name: string; index: number; kind?: 'continuous' | 'discrete'; range: number[]; meaning: string }[] };
     };
     actor: { sharing: string; memory: string; decision_period_physics_steps: number; network: Record<string, unknown> };
     trainer: { algorithm: string; config_path: string; python_package_version: string; settings: Record<string, unknown> };
@@ -88,11 +88,11 @@ export function FypPolicyPage({ policy, environments = [] }: { policy?: FypPolic
         </section>
 
         <section className="fyp-policy-section">
-            <div className="fg-panel-title"><h2>Actions</h2><span>{actions.continuous_count} continuous · {actions.discrete_branches.length} discrete branches</span></div>
+            <div className="fg-panel-title"><h2>Actions</h2><span>{actions.continuous_count} continuous · {actions.discrete_branches.length} discrete branches{actions.discrete_branches.length > 0 && ` (${actions.discrete_branches.join(', ')})`}</span></div>
             <div className="fyp-policy-table fyp-policy-actions" role="table" aria-label="Action channels">
                 <div role="row" className="fyp-policy-table-head"><span>Index</span><span>Channel</span><span>Range</span><span>Meaning</span></div>
                 {actions.channels.map(channel => <div role="row" key={channel.name}>
-                    <span>{channel.index}</span><strong>{humanize(channel.name)}</strong><span>{channel.range.join(' to ')}</span><span>{channel.meaning}</span>
+                    <span>{channel.kind === 'discrete' ? `Branch ${channel.index}` : channel.index}</span><strong>{humanize(channel.name)}</strong><span>{channel.range.join(' to ')}</span><span>{channel.meaning}</span>
                 </div>)}
             </div>
         </section>
