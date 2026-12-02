@@ -1,3 +1,4 @@
+import type { FypPossessionLesson } from '@atlas/protocol/fyp-possession';
 import { FypPagination, FypReadMessage, useFypPage, useFypRead } from './fypHistory';
 import { FypBehaviourDiagnostics, FypEvaluationDiagnostics, type BehaviourDiagnostics, type EvaluationDiagnostics, type PossessionDiagnostics } from './FypEvaluationDiagnostics';
 import { FypEnvironmentCard, type FypEnvironment } from './FypEnvironmentCatalog';
@@ -5,10 +6,11 @@ import { FypEnvironmentCard, type FypEnvironment } from './FypEnvironmentCatalog
 type Objective = 'NONE' | 'MOVE_TO';
 type ObjectiveMetrics = Partial<Record<Objective, { episodes: number; successes: number; success_rate: number }>>;
 type Episode = { sequence?: number; index?: number; episode?: number; seed?: number; goals?: number; elapsed_seconds?: number; outcome?: string; trainer_connected?: boolean;
-    time_cost_reward?: number; approach_progress_reward?: number; acquisition_reward?: number; terminal_reward?: number; reward_total?: number; terminal_reward_type?: string;
+    time_cost_reward?: number; approach_progress_reward?: number; acquisition_reward?: number; goal_progress_reward?: number;
+    terminal_reward?: number; reward_total?: number; terminal_reward_type?: string;
     objective_type?: Objective; objective_success?: boolean; initial_ball_distance_m?: number; initial_ball_speed_mps?: number;
     initial_target_distance_m?: number; initial_ball_target_angle_deg?: number; possession_start?: string;
-    first_acquisition_seconds?: number; kick_attempts?: number; applied_kicks?: number; sprint_seconds?: number };
+    first_acquisition_seconds?: number; kick_attempts?: number; applied_kicks?: number; sprint_seconds?: number; reacquisitions?: number };
 type TrainingMetric = { step: number; elapsed_seconds: number; mean_reward: number; mean_group_reward: number };
 export type FypRunSummary = {
     run_id: string; preset: string; steps: number; steps_completed?: number; episodes_completed?: number;
@@ -18,6 +20,7 @@ export type FypRunSummary = {
 };
 export type FypRun = FypRunSummary & {
     checkpoint_mode?: 'fresh' | 'resume' | 'transfer'; parent_run_id?: string | null;
+    possession_lesson?: FypPossessionLesson;
     parent_checkpoint_number?: number | null; starting_step?: number; additional_steps?: number;
     source_sha256: string; time_scale?: number; mean_episode_seconds?: number | null;
     policy_revision?: number; policy_record_sha256?: string; policy_snapshot?: Record<string, unknown>;
@@ -33,6 +36,7 @@ export type FypEvaluationSummary = {
 };
 export type FypEvaluation = FypEvaluationSummary & {
     policy_revision?: number; policy_record_sha256?: string; policy_snapshot?: Record<string, unknown>;
+    possession_lesson?: FypPossessionLesson;
     diagnostics?: EvaluationDiagnostics; time_scale?: number; evaluation_environment?: FypEnvironment;
     possession_diagnostics?: PossessionDiagnostics;
     objective_metrics?: ObjectiveMetrics;
@@ -43,6 +47,7 @@ export type HistoryPage = ReturnType<typeof useFypPage<HistoryRow>>;
 type EvaluationControls = {
     episodes: number; seed: number; timeScale: number; canStart: boolean; starting: boolean; blocker: string;
     environments: FypEnvironment[]; environmentId: string; onEnvironmentChange: (value: string) => void;
+    lesson?: { options: readonly FypPossessionLesson[]; value: FypPossessionLesson; onChange: (value: string) => void };
     operationActive?: boolean; onViewHome?: () => void;
     onEpisodesChange: (value: number) => void; onSeedChange: (value: number) => void;
     onTimeScaleChange: (value: number) => void; onStart: () => void;
@@ -119,6 +124,7 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
                     <Record label="Additional steps" value={selectedRun.additional_steps} />
                 </>}
                 <Record label="Training seed" value={selectedRun.seed} />
+                {selectedRun.possession_lesson && <Record label="Possession lesson" value={selectedRun.possession_lesson} />}
                 <Record label="Simulation speed" value={`${selectedRun.time_scale ?? 1}×`} />
                 <Record label="Policy ID" value={selectedRun.policy_id} />
                 <Record label="Policy revision" value={selectedRun.policy_revision} />
@@ -166,6 +172,7 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
                 <Record label="Goals scored" value={selectedEvaluation.goals_scored} />
                 <Record label="Goal rate" value={selectedEvaluation.goal_rate == null ? undefined : `${(selectedEvaluation.goal_rate * 100).toFixed(1)}%`} />
                 <Record label="Evaluation seed" value={selectedEvaluation.seed} />
+                {selectedEvaluation.possession_lesson && <Record label="Possession lesson" value={selectedEvaluation.possession_lesson} />}
                 <Record label="Simulation speed" value={`${selectedEvaluation.time_scale ?? 1}×`} />
                 <Record label="Policy ID" value={selectedEvaluation.policy_id} />
                 <Record label="Policy revision" value={selectedEvaluation.policy_revision} />
@@ -217,6 +224,14 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
                             </option>)}
                         </select>
                     </label>
+                    {evaluationControls.lesson && <label className="fyp-field">Possession lesson
+                        <select aria-label="FYP evaluation possession lesson" value={evaluationControls.lesson.value}
+                            onChange={event => evaluationControls.lesson?.onChange(event.target.value)}>
+                            {evaluationControls.lesson.options.map(lesson => <option key={lesson} value={lesson}>
+                                {lesson[0].toUpperCase() + lesson.slice(1)}
+                            </option>)}
+                        </select>
+                    </label>}
                 </div>
                 <button className="fg-button primary" type="button" disabled={!evaluationControls.canStart} onClick={evaluationControls.onStart}>
                     {evaluationControls.starting ? 'Starting evaluation…' : 'Start evaluation'}
@@ -284,6 +299,7 @@ function EpisodeBreakdowns({ policyId, runId, evaluationId, live, possessionDiag
                     <Record label="Time cost reward" value={episode.time_cost_reward?.toFixed(4)} />
                     <Record label="Objective progress reward" value={episode.approach_progress_reward?.toFixed(4)} />
                     <Record label="Acquisition reward" value={episode.acquisition_reward?.toFixed(4)} />
+                    <Record label="Ball-to-goal progress reward" value={episode.goal_progress_reward?.toFixed(4)} />
                     <Record label={episode.terminal_reward_type === 'goal' ? 'Goal reward' : 'Terminal reward'} value={episode.terminal_reward?.toFixed(4)} />
                     <Record label="Total reward" value={episode.reward_total?.toFixed(4)} />
                     <Record label="Goals" value={episode.goals} />
@@ -293,6 +309,7 @@ function EpisodeBreakdowns({ policyId, runId, evaluationId, live, possessionDiag
                     <Record label="Possession at start" value={episode.possession_start} />
                     <Record label="First acquisition" value={episode.first_acquisition_seconds == null ? undefined : episode.first_acquisition_seconds < 0
                         ? 'Not acquired' : episodeDuration(episode.first_acquisition_seconds)} />
+                    <Record label="Reacquisitions" value={episode.reacquisitions} />
                     <Record label="Possession duration" value={traceEpisode?.possession_seconds == null ? undefined : episodeDuration(traceEpisode.possession_seconds)} />
                     <Record label="Kicks released / attempted" value={episode.applied_kicks == null && episode.kick_attempts == null
                         ? undefined : `${episode.applied_kicks ?? 0} / ${episode.kick_attempts ?? 0}`} />

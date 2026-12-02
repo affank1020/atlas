@@ -4,6 +4,7 @@ import type { WorkspaceRepository } from '../workspaces/repository.js';
 import type { NodeRouter } from '../nodes/router.js';
 import type { Workspace } from '../workspaces/model.js';
 import { z } from 'zod';
+import { fypPossessionLesson } from '@atlas/protocol/workspace-operations';
 import type { ApplicationDefinition, ApplicationTool } from './registry.js';
 
 export const FOOTBALL_PROJECT_ID = 'ce09dbe0-0755-4bd8-9376-e4a3152d59f7';
@@ -16,6 +17,9 @@ const fypEvaluationId = z.string().regex(/^fyp-eval-[a-f0-9]{8}(?:-[a-f0-9]{4}){
 const drill = runId;
 const integer = z.number().int();
 const fypPage = { limit: integer.min(1).max(50).optional(), cursor: z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/).optional() };
+const possessionLesson = fypPossessionLesson.optional().describe(
+    'Requires policyId football-possession. Set environmentId to finish-from-possession (Stage 1A) for intro, recovery, expanded or full, or acquire-and-finish (Stage 1B) for stationary, moving or mixed.',
+);
 
 export class FootballTrainingService {
     constructor(
@@ -64,9 +68,9 @@ export function footballTrainingApplication(service: Pick<FootballTrainingServic
             action('football_fyp_policies', 'List documented FYP policy plans. Each policy has its own run history; the Unity session and environment catalogue stay shared.', {}, 'fyp_policies'),
             action('football_fyp_manifest', 'Read one FYP policy plan, its observation/action contract, curriculum, runtime requirements and execution support.', { policyId: fypPolicyId.optional() }, 'fyp_manifest'),
             action('football_fyp_preflight', 'Check the selected policy against the global FYP Unity Editor heartbeat and environment catalogue.', { policyId: fypPolicyId.optional(), environmentId: fypPolicyId.optional() }, 'fyp_preflight'),
-            action('football_fyp_train', 'Train fresh, resume with additional steps, or transfer a compatible checkpoint to a selected curriculum environment.', {
+            action('football_fyp_train', 'Train fresh, resume with additional steps, or transfer a compatible checkpoint to a selected curriculum environment. For possession, fresh and transfer default to intro in Stage 1A and stationary in Stage 1B. Resume preserves the original lesson.', {
                 policyId: fypPolicyId.optional(), environmentId: fypPolicyId.optional(),
-                possessionLesson: z.enum(['stationary', 'moving', 'mixed']).optional(),
+                possessionLesson,
                 checkpointMode: z.enum(['fresh', 'resume', 'transfer']).default('fresh'), parentRunId: fypRunId.optional(),
                 maxSteps: integer.min(2048).max(2_000_000), seed: integer.min(0).max(2147483647),
                 timeScale: z.number().min(1).max(5).optional() }, 'fyp_train'),
@@ -87,9 +91,9 @@ export function footballTrainingApplication(service: Pick<FootballTrainingServic
             action('football_fyp_checkpoint_note', 'Save freeform notes on one verified FYP checkpoint export.', {
                 policyId: fypPolicyId.optional(), runId, notes: z.string().max(20_000) }, 'fyp_checkpoint_note'),
             action('football_fyp_environments', 'Read the Unity-authored, versioned FYP environment catalogue with setup, episode rules, rewards and scene modifiers.', {}, 'fyp_environments'),
-            action('football_fyp_evaluate', 'Run a bounded seeded checkpoint evaluation inside the open FYP Unity Editor. Start it with the FYP scene in Edit Mode, then press Play; no player build is required.', {
+            action('football_fyp_evaluate', 'Run a bounded seeded checkpoint evaluation inside the open FYP Unity Editor. Start with the FYP scene in Edit Mode, then press Play. A player build is optional. Possession evaluation defaults to full in Stage 1A and mixed in Stage 1B.', {
                 policyId: fypPolicyId.optional(), runId, environmentId: fypPolicyId.optional(),
-                possessionLesson: z.enum(['stationary', 'moving', 'mixed']).optional(),
+                possessionLesson,
                 episodes: integer.min(1).max(100), timeScale: z.number().min(1).max(5).optional(),
                 seed: integer.min(0).max(2147483647) }, 'fyp_evaluate'),
             action('football_fyp_evaluation_diagnostics', 'Read hash-verified diagnostics for one zero-based FYP evaluation episode: episode metrics, sampled player/ball states, recorded policy actions, possession/kick/tackle/goal events, and one full observation vector. Use episodeOffset to page events and offset to select an observation sample; use football_fyp_episode_page to page the evaluation metric rows.', {
