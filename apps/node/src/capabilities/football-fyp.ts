@@ -36,6 +36,11 @@ const EXECUTABLE_POLICIES: Record<string, { contractId: string; behavior: string
         actions: 5, branches: [2, 3], trainer: 'poca', config: 'Training/football_possession.yaml',
         scene: 'Assets/Football/Scenes/FinishFromPossession.unity',
     },
+    'football-direct-selfplay': {
+        contractId: 'football-possession-observation', behavior: 'FootballDirectSelfPlay', observations: 82,
+        actions: 5, branches: [2, 3], trainer: 'poca', config: 'Training/football_direct_selfplay.yaml',
+        scene: 'Assets/Football/Scenes/DirectSelfPlay3v3.unity',
+    },
 };
 const cleanEnv = (): NodeJS.ProcessEnv => Object.fromEntries(
     ['PATH', 'HOME', 'TMPDIR', 'LANG', 'USER', 'LOGNAME']
@@ -446,6 +451,8 @@ export async function fypOperation(workspace: Workspace, x: Input): Promise<unkn
         if (!x.runId || !/^fyp-[a-f0-9-]{36}$/.test(x.runId) ||
             x.episodes === undefined || x.episodes < 1 || x.episodes > 100 || x.seed === undefined)
             throw new AtlasError('FYP evaluation requires a completed run ID, 1–100 episodes and seed.', 'INVALID_ARGUMENT');
+        if (x.policyId === 'football-direct-selfplay' && x.episodes % 2 !== 0)
+            throw new AtlasError('3v3 evaluation requires an even episode count for paired side swaps.', 'INVALID_ARGUMENT');
         const timeScale = x.timeScale ?? 1;
         if (!Number.isFinite(timeScale) || timeScale < 1 || timeScale > 5)
             throw new AtlasError('FYP simulation scale must be between 1× and 5×.', 'INVALID_ARGUMENT');

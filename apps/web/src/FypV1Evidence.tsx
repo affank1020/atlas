@@ -40,12 +40,15 @@ export type FypEvaluation = FypEvaluationSummary & {
     diagnostics?: EvaluationDiagnostics; time_scale?: number; evaluation_environment?: FypEnvironment;
     possession_diagnostics?: PossessionDiagnostics;
     objective_metrics?: ObjectiveMetrics;
+    match_protocol?: 'paired_sides'; outcomes?: Record<string, number>;
+    opponent?: { kind: 'seeded_random_legal' | 'frozen_checkpoint'; checkpoint_number?: number | null; run_id?: string };
     exit_code?: number | null; error?: string;
 };
 export type HistoryRow = FypRunSummary | FypEvaluationSummary;
 export type HistoryPage = ReturnType<typeof useFypPage<HistoryRow>>;
 type EvaluationControls = {
     episodes: number; seed: number; timeScale: number; canStart: boolean; starting: boolean; blocker: string;
+    paired?: boolean;
     environments: FypEnvironment[]; environmentId: string; onEnvironmentChange: (value: string) => void;
     lesson?: { options: readonly FypPossessionLesson[]; value: FypPossessionLesson; onChange: (value: string) => void };
     operationActive?: boolean; onViewHome?: () => void;
@@ -169,8 +172,16 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
                 <Record label={selectedEvaluation.finished_at ? 'Duration' : 'Elapsed'} value={duration(selectedEvaluation.started_at, selectedEvaluation.finished_at)} />
                 <Record label="Episodes" value={`${selectedEvaluation.episodes_completed ?? 0} / ${selectedEvaluation.requested_episodes}`} />
                 <ObjectiveSuccess metrics={selectedEvaluation.objective_metrics} />
-                <Record label="Goals scored" value={selectedEvaluation.goals_scored} />
-                <Record label="Goal rate" value={selectedEvaluation.goal_rate == null ? undefined : `${(selectedEvaluation.goal_rate * 100).toFixed(1)}%`} />
+                {selectedEvaluation.match_protocol === 'paired_sides' ? <>
+                    <Record label="Opponent" value={selectedEvaluation.opponent?.kind === 'frozen_checkpoint'
+                        ? selectedEvaluation.opponent.checkpoint_number ? `C${selectedEvaluation.opponent.checkpoint_number}` : selectedEvaluation.opponent.run_id
+                        : 'Seeded random legal actions'} />
+                    <Record label="Win / Draw / Loss" value={selectedEvaluation.outcomes &&
+                        ['Win', 'Draw', 'Loss'].map(result => selectedEvaluation.outcomes?.[result] ?? 0).join(' / ')} />
+                </> : <>
+                    <Record label="Goals scored" value={selectedEvaluation.goals_scored} />
+                    <Record label="Goal rate" value={selectedEvaluation.goal_rate == null ? undefined : `${(selectedEvaluation.goal_rate * 100).toFixed(1)}%`} />
+                </>}
                 <Record label="Evaluation seed" value={selectedEvaluation.seed} />
                 {selectedEvaluation.possession_lesson && <Record label="Possession lesson" value={selectedEvaluation.possession_lesson} />}
                 <Record label="Simulation speed" value={`${selectedEvaluation.time_scale ?? 1}×`} />
@@ -204,7 +215,8 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
                 <h3>Start a new evaluation</h3>
                 <div className="fyp-evaluation-settings">
                     <label className="fyp-field">Episodes
-                        <input aria-label="FYP evaluation episodes" type="number" min={1} max={100} step={1} value={evaluationControls.episodes} onChange={event => evaluationControls.onEpisodesChange(Number(event.target.value))} />
+                        <input aria-label="FYP evaluation episodes" type="number" min={evaluationControls.paired ? 2 : 1} max={100}
+                            step={evaluationControls.paired ? 2 : 1} value={evaluationControls.episodes} onChange={event => evaluationControls.onEpisodesChange(Number(event.target.value))} />
                     </label>
                     <label className="fyp-field">Seed
                         <input aria-label="FYP evaluation seed" type="number" min={0} max={2147483647} step={1} value={evaluationControls.seed} onChange={event => evaluationControls.onSeedChange(Number(event.target.value))} />
