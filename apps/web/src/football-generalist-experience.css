@@ -242,6 +242,16 @@
 .fyp-evaluation-launcher .fyp-evaluation-settings { grid-template-columns:repeat(2,minmax(0,190px)); }
 .fyp-evaluation-launcher .fyp-field { margin:0; }
 .fyp-evaluation-launcher .fyp-blocker { margin:0; }
+.fyp-matchup { display:grid; gap:12px; width:100%; }
+.fyp-matchup-teams { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 220px),1fr)); gap:12px; }
+.fyp-matchup-teams fieldset { display:grid; align-content:start; gap:9px; min-width:0; margin:0; padding:12px; border:1px solid var(--border,#384152); border-radius:5px; }
+.fyp-matchup-teams legend { padding:0 5px; font-weight:650; }
+.fyp-matchup .fyp-field { width:100%; }
+.fyp-matchup-teams small { color:var(--text-muted,#9ba5b5); }
+.fyp-matchup-teams .fg-link { justify-self:start; }
+.fyp-matchup-presets summary { cursor:pointer; color:var(--text-secondary,#bac3d0); font-size:13px; }
+.fyp-matchup-preset-controls { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin:10px 0; }
+.fyp-matchup-preset-controls .fyp-field { width:min(100%, 190px); }
 .fyp-checkpoint-evaluations { max-width:1100px; display:grid; gap:12px; }
 .fyp-evidence-runs { display:grid; gap:8px; }
 .fyp-evidence-card { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px 15px; width:100%; padding:14px 16px; border:1px solid var(--border,#384152); border-radius:5px; background:var(--panel-alt,#202126); color:var(--text-primary,#dfe5f0); text-align:left; font:inherit; cursor:pointer; }

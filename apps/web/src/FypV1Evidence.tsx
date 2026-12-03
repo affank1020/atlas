@@ -1,4 +1,7 @@
 import type { FypPossessionLesson } from '@atlas/protocol/fyp-possession';
+import type { FypMatchupReceipt } from '@atlas/protocol/fyp-matchup';
+import type { ReactNode } from 'react';
+import { matchupControllerLabel } from './FypMatchupSelector';
 import { FypPagination, FypReadMessage, useFypPage, useFypRead } from './fypHistory';
 import { FypBehaviourDiagnostics, FypEvaluationDiagnostics, type BehaviourDiagnostics, type EvaluationDiagnostics, type PossessionDiagnostics } from './FypEvaluationDiagnostics';
 import type { SelfPlayDiagnostics } from './FypSelfPlayDiagnostics';
@@ -43,6 +46,7 @@ export type FypEvaluation = FypEvaluationSummary & {
     selfplay_diagnostics?: SelfPlayDiagnostics;
     objective_metrics?: ObjectiveMetrics;
     match_protocol?: 'paired_sides'; outcomes?: Record<string, number>;
+    matchup?: FypMatchupReceipt; team_a_by_side?: Record<string, Record<string, number>>;
     opponent?: { kind: 'seeded_random_legal' | 'frozen_checkpoint'; checkpoint_number?: number | null; run_id?: string };
     exit_code?: number | null; error?: string;
 };
@@ -51,6 +55,7 @@ export type HistoryPage = ReturnType<typeof useFypPage<HistoryRow>>;
 type EvaluationControls = {
     episodes: number; seed: number; timeScale: number; canStart: boolean; starting: boolean; blocker: string;
     paired?: boolean;
+    matchupSelector?: ReactNode;
     environments: FypEnvironment[]; environmentId: string; onEnvironmentChange: (value: string) => void;
     lesson?: { options: readonly FypPossessionLesson[]; value: FypPossessionLesson; onChange: (value: string) => void };
     operationActive?: boolean; onViewHome?: () => void;
@@ -72,6 +77,8 @@ const iso = (value?: string) => value && !Number.isNaN(Date.parse(value)) ? new 
 const format = (value: unknown) => value == null ? '—' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value);
 const reward = (value?: number | null) => typeof value === 'number' && Number.isFinite(value) ? value.toFixed(3) : '—';
 const episodeDuration = (value?: number) => typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(1)}s` : '—';
+const winDrawLoss = (outcomes?: Record<string, number>) => outcomes &&
+    ['Win', 'Draw', 'Loss'].map(result => outcomes[result] ?? 0).join(' / ');
 const environmentReference = (environment?: FypEnvironment) => environment
     ? `${environment.name} · v${environment.version}`
     : 'Not recorded';
@@ -175,11 +182,21 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
                 <Record label="Episodes" value={`${selectedEvaluation.episodes_completed ?? 0} / ${selectedEvaluation.requested_episodes}`} />
                 <ObjectiveSuccess metrics={selectedEvaluation.objective_metrics} />
                 {selectedEvaluation.match_protocol === 'paired_sides' ? <>
-                    <Record label="Opponent" value={selectedEvaluation.opponent?.kind === 'frozen_checkpoint'
+                    {selectedEvaluation.matchup ? <>
+                        {(['team_a', 'team_b'] as const).map((team, index) => {
+                            const matchup = selectedEvaluation.matchup!;
+                            const lineup = matchup[team];
+                            const label = (key: string) => matchupControllerLabel(matchup, key);
+                            return <Record key={team} label={index === 0 ? 'Team A' : 'Team B'}
+                                value={new Set(lineup).size === 1 ? `${label(lineup[0])} ×3` : lineup.map(label).join(' / ')} />;
+                        })}
+                        <Record label="Team A as side 0 · W / D / L" value={winDrawLoss(selectedEvaluation.team_a_by_side?.['0'])} />
+                        <Record label="Team A as side 1 · W / D / L" value={winDrawLoss(selectedEvaluation.team_a_by_side?.['1'])} />
+                    </> : <Record label="Opponent" value={selectedEvaluation.opponent?.kind === 'frozen_checkpoint'
                         ? selectedEvaluation.opponent.checkpoint_number ? `C${selectedEvaluation.opponent.checkpoint_number}` : selectedEvaluation.opponent.run_id
-                        : 'Seeded random legal actions'} />
-                    <Record label="Win / Draw / Loss" value={selectedEvaluation.outcomes &&
-                        ['Win', 'Draw', 'Loss'].map(result => selectedEvaluation.outcomes?.[result] ?? 0).join(' / ')} />
+                        : 'Seeded random legal actions'} />}
+                    <Record label={selectedEvaluation.matchup ? 'Team A · Win / Draw / Loss' : 'Win / Draw / Loss'}
+                        value={winDrawLoss(selectedEvaluation.outcomes)} />
                 </> : <>
                     <Record label="Goals scored" value={selectedEvaluation.goals_scored} />
                     <Record label="Goal rate" value={selectedEvaluation.goal_rate == null ? undefined : `${(selectedEvaluation.goal_rate * 100).toFixed(1)}%`} />
@@ -197,12 +214,15 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
                 <Record label="Evaluation ID" value={selectedEvaluation.evaluation_id} />
                 <Record label="Exit code" value={selectedEvaluation.exit_code} />
             </div>
+            {selectedEvaluation.matchup && <details className="fyp-policy-raw"><summary>Saved lineup and controller details</summary>
+                <pre>{JSON.stringify(selectedEvaluation.matchup, null, 2)}</pre></details>}
             {selectedEvaluation.policy_snapshot && <details className="fyp-policy-raw"><summary>Plan snapshot used by this evaluation</summary>
                 <pre>{JSON.stringify(selectedEvaluation.policy_snapshot, null, 2)}</pre></details>}
             {selectedEvaluation.error && <p className="fg-error">{selectedEvaluation.error}</p>}
             <FypEvaluationDiagnostics key={selectedEvaluation.evaluation_id} evaluationId={selectedEvaluation.evaluation_id}
                 policyId={selectedEvaluation.policy_id ?? policyId} diagnostics={selectedEvaluation.diagnostics}
-                possessionDiagnostics={selectedEvaluation.possession_diagnostics} selfPlayDiagnostics={selectedEvaluation.selfplay_diagnostics} />
+                possessionDiagnostics={selectedEvaluation.possession_diagnostics} selfPlayDiagnostics={selectedEvaluation.selfplay_diagnostics}
+                matchup={selectedEvaluation.matchup} />
             <EpisodeBreakdowns policyId={policyId} evaluationId={selectedEvaluation.evaluation_id} live={live}
                 possessionDiagnostics={selectedEvaluation.possession_diagnostics} />
     </section>;
@@ -215,6 +235,7 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
             </div>
             {evaluationControls && <div className="fyp-evaluation-launcher">
                 <h3>Start a new evaluation</h3>
+                {evaluationControls.matchupSelector}
                 <div className="fyp-evaluation-settings">
                     <label className="fyp-field">Episodes
                         <input aria-label="FYP evaluation episodes" type="number" min={evaluationControls.paired ? 2 : 1} max={100}

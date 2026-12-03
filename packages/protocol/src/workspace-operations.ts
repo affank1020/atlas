@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { fypPossessionLessonNames } from './fyp-possession.js';
+import { fypMatchup } from './fyp-matchup.js';
 const scope = { projectId: z.string().uuid().optional(), workspaceId: z.string().uuid() };
 const client = { client: z.string().trim().min(1).max(200).optional() };
 const file = z.string().min(1).max(4096);
@@ -61,13 +62,14 @@ export const workspaceOperationSchemas = {
     football_control: z.object({
         ...scope,
         action: z.enum(['fyp_policies', 'fyp_manifest', 'fyp_preflight', 'fyp_build', 'fyp_train', 'fyp_evaluate', 'fyp_runs', 'fyp_run_metrics', 'fyp_checkpoint_note', 'fyp_evaluations', 'fyp_evaluation_diagnostics', 'fyp_environments', 'fyp_status', 'fyp_task_status',
-            'fyp_history', 'fyp_overview', 'fyp_live', 'fyp_run_detail', 'fyp_evaluation_detail', 'fyp_episode_page', 'fyp_run_chart', 'fyp_training_diagnostics',
+            'fyp_history', 'fyp_overview', 'fyp_live', 'fyp_run_detail', 'fyp_evaluation_detail', 'fyp_episode_page', 'fyp_run_chart', 'fyp_training_diagnostics', 'fyp_matchup_options',
             'generalist_manifest', 'generalist_runs', 'generalist_run_detail', 'generalist_evaluation_detail', 'generalist_policies', 'generalist_assessments', 'generalist_policy_update', 'generalist_activity', 'generalist_reviews', 'generalist_review_update', 'generalist_status', 'generalist_stop', 'generalist_package', 'generalist_train', 'generalist_evaluate', 'generalist_baseline', 'generalist_watch', 'prebuild_training', 'training_resources', 'recover_queue', 'resume_training', 'drills', 'jobs', 'job_logs', 'policies', 'index_policy', 'launch_headless', 'launch_status', 'stop_job', 'evaluation_plan', 'evaluate', 'evaluate_baseline', 'evaluation_status', 'evaluations', 'evaluation_detail', 'viewer_sessions', 'watch_policy', 'watch_live', 'viewer_launch_status', 'validation_status', 'validation_python', 'validation_editor', 'validation_physics']),
         scenario: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/).optional(),
         checkpointMode: z.enum(['fresh', 'resume', 'transfer']).optional(),
         parentRunId: z.string().regex(/^fyp-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/).optional(),
         environmentId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
         possessionLesson: fypPossessionLesson.optional(),
+        matchup: fypMatchup.optional(),
         initializeFromRunId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/).optional(),
         drill: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/).optional(),
         runId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/).optional(),

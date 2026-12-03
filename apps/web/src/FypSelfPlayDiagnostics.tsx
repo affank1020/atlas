@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { callTool } from './api';
 import { diagnosticColors, Series } from './FypDiagnosticChart';
+import type { FypMatchupReceipt } from '@atlas/protocol/fyp-matchup';
+import { matchupControllerLabel } from './FypMatchupSelector';
 import './FypPossessionDiagnostics.css';
 import './FypSelfPlayDiagnostics.css';
 
@@ -24,7 +26,7 @@ type TraceSample = {
     agent_id: number; controller: 'candidate' | 'opponent'; observation?: number[]; position?: {
         x: number; z: number; fx: number; fz: number; ballX: number; ballZ: number;
     }; speed_mps?: number; continuous: number[]; discrete: number[];
-    legal_actions: boolean[][]; sample_reason: string;
+    legal_actions: boolean[][]; sample_reason: string; controller_id?: string;
 };
 type Trace = {
     start: { candidate_team: number; seed: number };
@@ -98,8 +100,9 @@ function Pitch({ samples, candidateTeam, cursor, selected }: {
     </svg>;
 }
 
-function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceHash }: {
+function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceHash, matchup }: {
     evaluationId: string; policyId?: string; episodeIndex: number; summary: SelfPlayEpisodeSummary; traceHash?: string;
+    matchup?: FypMatchupReceipt;
 }) {
     const [detail, setDetail] = useState<Detail>();
     const [error, setError] = useState('');
@@ -170,6 +173,7 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
     const sprint = selectedRows.map(sample => sample.discrete[0]);
     const interaction = selectedRows.map(sample => sample.discrete[1]);
     const agentOptions = trace ? [...new Map(trace.samples.map(sample => [keyFor(sample), sample])).values()] : [];
+    const sideLabels = matchup ? { candidate: 'Team A', opponent: 'Team B' } : { candidate: 'Candidate', opponent: 'Opponent' };
     return <div className="fyp-diagnostic-episode fyp-selfplay-episode">
         <h4>Episode {summary.episode} <span>{summary.outcome} · {seconds(summary.elapsed_seconds)} · seed {summary.seed}</span></h4>
         {error && <div role="alert"><p className="fg-error">{error}</p>
@@ -178,7 +182,7 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
             <div className="fyp-diagnostic-visuals">
                 <div className="fyp-diagnostic-panel">
                     <div className="fyp-diagnostic-heading"><h5>Where each side went</h5>
-                        <span className="fyp-selfplay-legend"><i className="candidate" /> Candidate <i className="opponent" /> Opponent <i className="ball" /> Ball</span></div>
+                        <span className="fyp-selfplay-legend"><i className="candidate" /> {sideLabels.candidate} <i className="opponent" /> {sideLabels.opponent} <i className="ball" /> Ball</span></div>
                     <Pitch samples={trace.samples} candidateTeam={trace.start.candidate_team} cursor={cursor} selected={selected} />
                     <label className="fyp-diagnostic-scrubber">Timeline · {seconds(cursor)}
                         <input type="range" min={0} max={summary.elapsed_seconds} step={0.1} value={cursor}
@@ -186,7 +190,8 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
                     </label>
                     <label className="fyp-possession-player">Agent <select value={selected} onChange={event => setSelected(event.target.value)}>
                         {agentOptions.map(sample => <option key={keyFor(sample)} value={keyFor(sample)}>
-                            {sample.controller === 'candidate' ? 'Candidate' : 'Opponent'} · player {sample.slot + 1} · ID {sample.agent_id}</option>)}
+                            {sideLabels[sample.controller]} · player {sample.slot + 1} · {matchup && sample.controller_id
+                                ? matchupControllerLabel(matchup, sample.controller_id) : `ID ${sample.agent_id}`}</option>)}
                     </select></label>
                     {current && <dl className="fyp-possession-state">
                         <div><dt>Position (m)</dt><dd>{fmt(coordinate(current, trace.start.candidate_team).x)}, {fmt(coordinate(current, trace.start.candidate_team).z)}</dd></div>
@@ -216,7 +221,7 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
                         domain={[0, 8]} endTime={summary.elapsed_seconds} cursor={cursor} />
                     <div className="fyp-selfplay-summary-grid">
                         {(['candidate', 'opponent'] as const).map(side => <div key={side}>
-                            <strong>{side === 'candidate' ? 'Candidate' : 'Opponent'}</strong>
+                            <strong>{sideLabels[side]}</strong>
                             <span>Move request {fmt(metric[side].mean_move_request)} · observed speed {fmt(metric[side].mean_observed_speed_mps)} m/s</span>
                             <span>Stationary actions {fmt(metric[side].near_zero_move_fraction * 100, 0)}% · sprint {fmt(metric[side].sprint_fraction * 100, 0)}%</span>
                             <span>Kicks {metric[side].kick_requests} · tackles {metric[side].tackle_requests} requests</span>
@@ -229,7 +234,7 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
                 {!trace.interactions.length ? <p className="fg-muted">No sampled kick or tackle requests.</p> : <div className="fyp-diagnostic-table-wrap"><table className="fyp-diagnostic-table">
                     <thead><tr><th>Time</th><th>Side</th><th>Player</th><th>Request</th><th>Move</th><th>Speed</th></tr></thead>
                     <tbody>{trace.interactions.map(sample => <tr key={`${sample.team_id}-${sample.slot}-${sample.decision}`}>
-                        <td>{seconds(sample.elapsed_seconds)}</td><td>{sample.controller}</td><td>{sample.slot + 1}</td>
+                        <td>{seconds(sample.elapsed_seconds)}</td><td>{sideLabels[sample.controller]}</td><td>{sample.slot + 1}</td>
                         <td>{['None', 'Kick', 'Tackle'][sample.discrete[1]]}</td>
                         <td>{fmt(Math.hypot(sample.continuous[0], sample.continuous[1]))}</td><td>{fmt(speed(sample))} m/s</td>
                     </tr>)}</tbody></table></div>}
@@ -246,8 +251,9 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
     </div>;
 }
 
-export function FypSelfPlayDiagnostics({ evaluationId, policyId, diagnostics }: {
+export function FypSelfPlayDiagnostics({ evaluationId, policyId, diagnostics, matchup }: {
     evaluationId: string; policyId?: string; diagnostics: SelfPlayDiagnostics;
+    matchup?: FypMatchupReceipt;
 }) {
     const [episodeIndex, setEpisodeIndex] = useState(0);
     const episodes = diagnostics.episodes ?? [];
@@ -255,7 +261,7 @@ export function FypSelfPlayDiagnostics({ evaluationId, policyId, diagnostics }: 
         <div className="fyp-diagnostic-heading"><h3>Available self-play action summaries</h3><span>{episodes.length} episodes</span></div>
         <p className="fg-muted">{diagnostics.reason}</p>
         <div className="fyp-diagnostic-table-wrap"><table className="fyp-diagnostic-table">
-            <thead><tr><th>Episode</th><th>Outcome</th><th>Time</th><th>Candidate move / speed</th><th>Opponent move / speed</th><th>Kick requests C / O</th><th>Acquisitions</th></tr></thead>
+            <thead><tr><th>Episode</th><th>Outcome</th><th>Time</th><th>{matchup ? 'Team A move / speed' : 'Candidate move / speed'}</th><th>{matchup ? 'Team B move / speed' : 'Opponent move / speed'}</th><th>{matchup ? 'Kick requests A / B' : 'Kick requests C / O'}</th><th>Acquisitions</th></tr></thead>
             <tbody>{episodes.map(episode => <tr key={episode.episode}>
                 <td>Episode {episode.episode}</td><td>{episode.outcome}</td><td>{seconds(episode.elapsed_seconds)}</td>
                 <td>{fmt(episode.policy_metrics.candidate.mean_move_request)} / {fmt(episode.policy_metrics.candidate.mean_observed_speed_mps)} m/s</td>
@@ -276,13 +282,13 @@ export function FypSelfPlayDiagnostics({ evaluationId, policyId, diagnostics }: 
     return <section className="fyp-diagnostics fyp-possession-diagnostics fyp-selfplay-diagnostics" aria-label="Self-play diagnostics">
         <div className="fyp-diagnostic-heading"><h3>Per-agent self-play diagnostics</h3><span>{diagnostics.episodes_recorded ?? episodes.length} / {diagnostics.episodes_requested ?? episodes.length} episodes traced</span></div>
         <div className="fyp-possession-summary">
-            <div><strong>{fmt(sideMetric('candidate', 'mean_move_request'))} / {fmt(sideMetric('opponent', 'mean_move_request'))}</strong><span>Mean move request · candidate / opponent</span></div>
-            <div><strong>{fmt(sideMetric('candidate', 'mean_observed_speed_mps'))} / {fmt(sideMetric('opponent', 'mean_observed_speed_mps'))} m/s</strong><span>Mean observed speed · candidate / opponent</span></div>
-            <div><strong>{fmt(sideMetric('candidate', 'kick_requests'), 1)} / {fmt(sideMetric('opponent', 'kick_requests'), 1)}</strong><span>Mean kick requests · candidate / opponent</span></div>
-            <div><strong>{episodes.filter(episode => episode.outcome === 'Win').length} / {episodes.filter(episode => episode.outcome === 'Draw').length} / {episodes.filter(episode => episode.outcome === 'Loss').length}</strong><span>Candidate wins / draws / losses</span></div>
+            <div><strong>{fmt(sideMetric('candidate', 'mean_move_request'))} / {fmt(sideMetric('opponent', 'mean_move_request'))}</strong><span>Mean move request · {matchup ? 'Team A / Team B' : 'candidate / opponent'}</span></div>
+            <div><strong>{fmt(sideMetric('candidate', 'mean_observed_speed_mps'))} / {fmt(sideMetric('opponent', 'mean_observed_speed_mps'))} m/s</strong><span>Mean observed speed · {matchup ? 'Team A / Team B' : 'candidate / opponent'}</span></div>
+            <div><strong>{fmt(sideMetric('candidate', 'kick_requests'), 1)} / {fmt(sideMetric('opponent', 'kick_requests'), 1)}</strong><span>Mean kick requests · {matchup ? 'Team A / Team B' : 'candidate / opponent'}</span></div>
+            <div><strong>{episodes.filter(episode => episode.outcome === 'Win').length} / {episodes.filter(episode => episode.outcome === 'Draw').length} / {episodes.filter(episode => episode.outcome === 'Loss').length}</strong><span>{matchup ? 'Team A' : 'Candidate'} wins / draws / losses</span></div>
         </div>
         <div className="fyp-diagnostic-table-wrap"><table className="fyp-diagnostic-table">
-            <thead><tr><th>Episode</th><th>Outcome</th><th>Time</th><th>Kick requests C / O</th><th>Acquisitions</th><th>Samples</th></tr></thead>
+            <thead><tr><th>Episode</th><th>Outcome</th><th>Time</th><th>{matchup ? 'Kick requests A / B' : 'Kick requests C / O'}</th><th>Acquisitions</th><th>Samples</th></tr></thead>
             <tbody>{episodes.map((episode, index) => <tr key={episode.episode} aria-selected={selectedIndex === index}>
                 <td><button type="button" aria-pressed={selectedIndex === index} onClick={() => setEpisodeIndex(index)}>Episode {episode.episode}</button></td>
                 <td>{episode.outcome}</td><td>{seconds(episode.elapsed_seconds)}</td>
@@ -291,7 +297,7 @@ export function FypSelfPlayDiagnostics({ evaluationId, policyId, diagnostics }: 
             </tr>)}</tbody>
         </table></div>
         {episodes[selectedIndex] && <SelfPlayEpisode key={selectedIndex} evaluationId={evaluationId} policyId={policyId}
-            episodeIndex={selectedIndex} summary={episodes[selectedIndex]} traceHash={diagnostics.sha256} />}
+            episodeIndex={selectedIndex} summary={episodes[selectedIndex]} traceHash={diagnostics.sha256} matchup={matchup} />}
         <p className="fg-muted">{diagnostics.sampling} {diagnostics.limitations}</p>
     </section>;
 }

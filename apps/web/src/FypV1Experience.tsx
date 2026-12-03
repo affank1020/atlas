@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { fypPossessionLessons } from '@atlas/protocol/fyp-possession';
+import type { FypMatchup } from '@atlas/protocol/fyp-matchup';
 import { callTool } from './api';
 import { FypV1Evidence, TrainingEvidenceCard, type FypRun, type FypRunSummary, type FypEvaluation, type FypEvaluationSummary, type HistoryRow } from './FypV1Evidence';
 import { FypPagination, FypReadMessage, useFypPage, useFypRead, type FypPageResult } from './fypHistory';
 import { FypEnvironmentCatalog, type FypEnvironment } from './FypEnvironmentCatalog';
 import { FypPolicyPage, type FypPolicy } from './FypPolicyPage';
+import { defaultMatchup, FypMatchupSelector, matchupAvailable, type FypMatchupOptions } from './FypMatchupSelector';
 
 type FypManifest = { available: boolean; policy: FypPolicy; policies: FypPolicy[]; execution_supported: boolean; contract: { contract_id: string; behavior: string; observations: { size: number }; actions: { continuous: number }; scene: string; trainer_kind: string } };
 type FypPreflight = {
@@ -131,6 +133,7 @@ export function FypV1Experience() {
     const [evaluationEpisodes, setEvaluationEpisodes] = useState(10);
     const [evaluationTimeScale, setEvaluationTimeScale] = useState(1);
     const [evaluationSetup, setEvaluationSetup] = useState<{ runId: string; environmentId: string; lesson?: string }>();
+    const [lineupSetup, setLineupSetup] = useState<{ runId: string; matchup: FypMatchup }>();
     const [busy, setBusy] = useState('');
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
@@ -241,6 +244,14 @@ export function FypV1Experience() {
     const evaluationEnvironmentId = selectedSetup?.environmentId ?? focusedRun?.environment?.environment_id
         ?? evaluationEnvironments[0]?.environment_id ?? '';
     const evaluationScene = evaluationEnvironments.find(environment => environment.environment_id === evaluationEnvironmentId);
+    const lineupEnabled = pairedEvaluation && evaluationEnvironmentId === 'direct-selfplay-3v3' &&
+        (page === 'checkpoint' || page === 'evaluations');
+    const lineupOptions = useFypRead<FypMatchupOptions>('football_fyp_matchup_options', lineupEnabled && focusedRun ? {} : null);
+    const selectedLineup = lineupEnabled && focusedRun && lineupSetup?.runId === focusedRun.run_id ? lineupSetup.matchup : undefined;
+    const evaluationMatchup = lineupEnabled && focusedRun
+        ? selectedLineup ?? defaultMatchup(focusedRun.run_id) : undefined;
+    const validLineup = !lineupEnabled || (!!lineupOptions.data && !!evaluationMatchup &&
+        matchupAvailable(evaluationMatchup, lineupOptions.data));
     const evaluationLessons = fypPossessionLessons(policyId, evaluationScene?.environment_id);
     const evaluationLesson = evaluationLessons?.options.find(lesson => lesson === selectedSetup?.lesson)
         ?? evaluationLessons?.evaluationDefault;
@@ -301,7 +312,7 @@ export function FypV1Experience() {
         !!evaluationPreflight.trainer_available && evaluationHeartbeatFresh &&
         evaluationPreflight.active_scene === evaluationScene?.scene_path;
     const validEpisodeCount = !pairedEvaluation || evaluationEpisodes % 2 === 0;
-    const canEvaluate = !!manifest?.execution_supported && !!evaluationScene && evaluationEditorReady && validEpisodeCount &&
+    const canEvaluate = !!manifest?.execution_supported && !!evaluationScene && evaluationEditorReady && validEpisodeCount && validLineup &&
         !operationActive && !busy && !!live.data && !live.error && !evaluationPreflightRead.error && !manifestRead.error;
 
     let readinessMessage = 'Checking Unity status…';
@@ -352,6 +363,7 @@ export function FypV1Experience() {
             const response = await callTool<FypTicket>('football_fyp_evaluate', {
                 policyId, runId, environmentId: evaluationEnvironmentId,
                 ...(evaluationLesson ? { possessionLesson: evaluationLesson } : {}),
+                ...(evaluationMatchup ? { matchup: evaluationMatchup } : {}),
                 episodes: evaluationEpisodes, seed: evaluationSeed, timeScale: evaluationTimeScale,
             });
             setTicket(response);
@@ -424,10 +436,22 @@ export function FypV1Experience() {
         } : undefined,
         onEpisodesChange: (value: number) => setEvaluationEpisodes(Math.max(1, Math.min(100, Math.floor(value || 1)))),
         onSeedChange: (value: number) => setEvaluationSeed(Math.max(0, Math.min(2147483647, Math.floor(value || 0)))),
-        canStart: canEvaluate, starting: busy === `evaluate:${focusedRun.run_id}`, blocker: evaluationBlocker,
+        canStart: canEvaluate, starting: busy === `evaluate:${focusedRun.run_id}`,
+        blocker: validLineup ? evaluationBlocker : lineupOptions.error
+            ? 'Could not load compatible team controllers.'
+            : lineupOptions.loading ? 'Loading compatible team controllers…' : 'Choose available controllers for all players.',
         timeScale: evaluationTimeScale, onTimeScaleChange: setEvaluationTimeScale,
         operationActive, onViewHome: () => navigate({ page: 'home', checkpointId: null }),
         onStart: () => void evaluateRun(focusedRun.run_id),
+        matchupSelector: lineupEnabled ? <FypMatchupSelector key={focusedRun.run_id} anchor={focusedRun}
+            options={lineupOptions} matchup={evaluationMatchup ?? defaultMatchup(focusedRun.run_id)}
+            onChange={matchup => setLineupSetup({ runId: focusedRun.run_id, matchup })}
+            settings={{ seed: evaluationSeed, episodes: evaluationEpisodes, timeScale: evaluationTimeScale }}
+            onLoadSettings={({ seed, episodes, timeScale }) => {
+                setEvaluationSeed(seed);
+                setEvaluationEpisodes(episodes);
+                setEvaluationTimeScale(timeScale);
+            }} /> : undefined,
     };
 
     return <div className="fg-stack fyp-experience" aria-label="FYP Football editor-first training">
