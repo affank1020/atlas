@@ -1,6 +1,7 @@
 import type { FypPossessionLesson } from '@atlas/protocol/fyp-possession';
 import { FypPagination, FypReadMessage, useFypPage, useFypRead } from './fypHistory';
 import { FypBehaviourDiagnostics, FypEvaluationDiagnostics, type BehaviourDiagnostics, type EvaluationDiagnostics, type PossessionDiagnostics } from './FypEvaluationDiagnostics';
+import type { SelfPlayDiagnostics } from './FypSelfPlayDiagnostics';
 import { FypEnvironmentCard, type FypEnvironment } from './FypEnvironmentCatalog';
 
 type Objective = 'NONE' | 'MOVE_TO';
@@ -39,6 +40,7 @@ export type FypEvaluation = FypEvaluationSummary & {
     possession_lesson?: FypPossessionLesson;
     diagnostics?: EvaluationDiagnostics; time_scale?: number; evaluation_environment?: FypEnvironment;
     possession_diagnostics?: PossessionDiagnostics;
+    selfplay_diagnostics?: SelfPlayDiagnostics;
     objective_metrics?: ObjectiveMetrics;
     match_protocol?: 'paired_sides'; outcomes?: Record<string, number>;
     opponent?: { kind: 'seeded_random_legal' | 'frozen_checkpoint'; checkpoint_number?: number | null; run_id?: string };
@@ -200,7 +202,7 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
             {selectedEvaluation.error && <p className="fg-error">{selectedEvaluation.error}</p>}
             <FypEvaluationDiagnostics key={selectedEvaluation.evaluation_id} evaluationId={selectedEvaluation.evaluation_id}
                 policyId={selectedEvaluation.policy_id ?? policyId} diagnostics={selectedEvaluation.diagnostics}
-                possessionDiagnostics={selectedEvaluation.possession_diagnostics} />
+                possessionDiagnostics={selectedEvaluation.possession_diagnostics} selfPlayDiagnostics={selectedEvaluation.selfplay_diagnostics} />
             <EpisodeBreakdowns policyId={policyId} evaluationId={selectedEvaluation.evaluation_id} live={live}
                 possessionDiagnostics={selectedEvaluation.possession_diagnostics} />
     </section>;

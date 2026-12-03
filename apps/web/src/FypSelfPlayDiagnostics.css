@@ -1,0 +1,13 @@
+.fyp-selfplay-episode .fyp-diagnostic-visuals { align-items: start; }
+.fyp-selfplay-pitch { display: block; width: min(100%, 340px); max-height: 680px; margin: 10px auto; color: var(--text-secondary, #a8acb8); }
+.fyp-selfplay-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11px; }
+.fyp-selfplay-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #6eb5ff; }
+.fyp-selfplay-legend i.opponent { background: #ff958b; }
+.fyp-selfplay-legend i.ball { background: #70dfbf; }
+.fyp-selfplay-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-top: 14px; }
+.fyp-selfplay-summary-grid > div { display: grid; gap: 4px; border: 1px solid var(--border-color, #30353f); border-radius: 8px; padding: 10px; font-size: 11px; }
+.fyp-selfplay-summary-grid strong { font-size: 13px; text-transform: capitalize; }
+.fyp-selfplay-interactions { margin-top: 12px; }
+.fyp-selfplay-diagnostics > p.fg-muted { margin-top: 14px; }
+.fyp-selfplay-observation { margin-top: 12px; font-size: 11px; }
+.fyp-selfplay-observation pre { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 10px; opacity: .8; }
