@@ -160,7 +160,7 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
         }, 150);
         return () => { window.clearTimeout(timer); controller.abort(); };
     }, [evaluationId, policyId, episodeIndex, traceHash, currentSampleIndex,
-        trace?.sample_index, currentObservation, observationRetry]);
+        trace?.sample_index, trace?.interaction_offset, currentObservation, observationRetry]);
     const metric = summary.policy_metrics;
     const decisionTimes = selectedRows.map(sample => sample.elapsed_seconds);
     const moveX = selectedRows.map(sample => sample.continuous[0]);
