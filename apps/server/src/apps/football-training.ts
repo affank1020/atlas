@@ -96,10 +96,10 @@ export function footballTrainingApplication(service: Pick<FootballTrainingServic
                 possessionLesson,
                 episodes: integer.min(1).max(100), timeScale: z.number().min(1).max(5).optional(),
                 seed: integer.min(0).max(2147483647) }, 'fyp_evaluate'),
-            action('football_fyp_evaluation_diagnostics', 'Read hash-verified diagnostics for one zero-based FYP evaluation episode: episode metrics, sampled player/ball states, recorded policy actions, possession/kick/tackle/goal events, and one full observation vector. Use episodeOffset to page events and offset to select an observation sample; use football_fyp_episode_page to page the evaluation metric rows.', {
+            action('football_fyp_evaluation_diagnostics', 'Read hash-verified diagnostics for one zero-based FYP evaluation episode. Possession evaluations include sampled world states, actions, events and observations. Direct 3v3 self-play evaluations include sampled per-agent trajectories reconstructed from observations, action and movement timelines, interaction requests and observations. Use episodeOffset to page possession events or self-play interaction requests and offset to select an observation sample; use football_fyp_episode_page to page evaluation metrics.', {
                 policyId: fypPolicyId.optional(), evaluationId: fypEvaluationId,
                 replayEpisode: integer.min(0).max(99).optional(), offset: integer.min(0).max(10000).optional(),
-                episodeOffset: integer.min(0).max(2_000_000).optional().describe('Starting event index within the selected possession episode') }, 'fyp_evaluation_diagnostics'),
+                episodeOffset: integer.min(0).max(2_000_000).optional().describe('Starting event or interaction index within the selected evaluation episode') }, 'fyp_evaluation_diagnostics'),
             action('football_fyp_training_diagnostics', 'Read verified behaviour diagnostics for one recorded episode of a FYP training run.', {
                 policyId: fypPolicyId.optional(), runId: fypRunId,
                 replayEpisode: integer.min(0).max(99).optional(), offset: integer.min(0).max(10000).optional() }, 'fyp_training_diagnostics'),
