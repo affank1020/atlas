@@ -243,12 +243,13 @@ function bridge(workspace: Workspace) {
 async function python(workspace: Workspace, argv: string[]): Promise<any> {
     const file = bridge(workspace);
     const legacyHistory = argv[0] === 'runs' || argv[0] === 'evaluations';
+    const diagnosticTrace = argv[0] === 'training-diagnostics' || argv[0] === 'evaluation-diagnostics';
     let stdout: string;
     try {
         ({ stdout } = await execFileAsync('python3', ['-B', file, ...argv], {
             cwd: workspace.rootPath, env: cleanEnv(), shell: false,
-            // Keep legacy lists usable for existing consumers, with room for the Node frame envelope.
-            maxBuffer: (legacyHistory ? 1536 : 512) * 1024, timeout: 90_000,
+            // Trace samples include full observations; give one diagnostic episode a bounded 8 MiB response.
+            maxBuffer: (legacyHistory ? 1536 : diagnosticTrace ? 8192 : 512) * 1024, timeout: 90_000,
         }));
     } catch (error) {
         if (legacyHistory && (error as NodeJS.ErrnoException).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
