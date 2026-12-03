@@ -290,8 +290,11 @@ async function python(workspace: Workspace, argv: string[]): Promise<any> {
             maxBuffer: (legacyHistory ? 1536 : diagnosticTrace ? 8192 : 512) * 1024, timeout: 90_000,
         }));
     } catch (error) {
-        if (legacyHistory && (error as NodeJS.ErrnoException).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+        const code = (error as NodeJS.ErrnoException).code;
+        if (legacyHistory && code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
             throw new AtlasError('This FYP history exceeds the legacy list size limit. Use football_fyp_history to read it in pages.', 'DRIVER_UNAVAILABLE');
+        if (diagnosticTrace && code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+            throw new AtlasError('This FYP diagnostic trace exceeds the bounded 8 MiB output limit.', 'DRIVER_UNAVAILABLE');
         throw error;
     }
     let result: any;
@@ -299,7 +302,7 @@ async function python(workspace: Workspace, argv: string[]): Promise<any> {
     catch { throw new AtlasError('FYP driver returned invalid JSON.', 'DRIVER_UNAVAILABLE'); }
     if (!diagnosticTrace) return result;
     result = compactSelfPlayDiagnostic(result);
-    if (Buffer.byteLength(JSON.stringify(result), 'utf8') >= MAX_NODE_FRAME_BYTES)
+    if (Buffer.byteLength(JSON.stringify(result), 'utf8') >= MAX_NODE_FRAME_BYTES - 64 * 1024)
         throw new AtlasError('FYP diagnostic response exceeds the bounded Node frame size.', 'DRIVER_UNAVAILABLE');
     return result;
 }
