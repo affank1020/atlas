@@ -213,6 +213,34 @@ test('FYP operation refuses missing source bridge and unsafe training arguments'
     } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('FYP task status parses the complete receipt before clipping display output', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'atlas-fyp-large-receipt-'));
+    const ws = { rootPath: root, name: 'FYP', kind: 'unity', status: 'active' } as Workspace;
+    const workspaceId = '861c6a57-2259-400a-9d03-20bc72942b11';
+    const operate = (request: Record<string, unknown>) =>
+        fypOperation(ws, workspaceOperationSchemas.football_control.parse(request));
+    try {
+        await writeLegacyFypFixture(root);
+        await writeFile(path.join(root, 'Training/atlas_fyp.py'), [
+            'import json, sys',
+            'if sys.argv[1] == "preflight": print(json.dumps({"ready_to_train": True}))',
+            'else: print(json.dumps({"state": "completed", "details": "x" * 8000}))',
+        ].join('\n'));
+        const { ticket } = await operate({ workspaceId, action: 'fyp_train', maxSteps: 2048, seed: 42 }) as { ticket: string };
+        const statusRequest = { workspaceId, action: 'fyp_task_status', runId: ticket };
+        type Status = { result?: { state: string; details: string }; status: string; output: string };
+        let status = await operate(statusRequest) as Status;
+        for (let attempts = 0; attempts < 50 && !status.result; attempts++) {
+            await setTimeout(20);
+            status = await operate(statusRequest) as Status;
+        }
+        assert.equal(status.status, 'completed');
+        assert.equal(status.result?.state, 'completed');
+        assert.equal(status.result?.details.length, 8000);
+        assert.ok(status.output.length <= 4000);
+    } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('FYP possession operations pass the lesson to the bridge and reject cross-stage lessons', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'atlas-fyp-lessons-'));
     const ws = { rootPath: root, name: 'FYP', kind: 'unity', status: 'active' } as Workspace;

@@ -346,10 +346,14 @@ function taskStatus(workspace: Workspace, id: string) {
     const info = JSON.parse(safeReceiptText(base + '.json'));
     if (info.ticket !== id || !['fyp_build','fyp_train','fyp_evaluate'].includes(info.action))
         throw new AtlasError('Invalid FYP operation receipt.', 'INVALID_ARGUMENT');
-    const output = safeReceiptText(base + '.out').slice(-4000);
+    const rawOutput = safeReceiptText(base + '.out');
+    const output = rawOutput.slice(-4000);
     const error = safeReceiptText(base + '.err').slice(-4000);
     let result: any = null;
-    try { result = JSON.parse(output.trim().split('\n').at(-1) ?? ''); } catch {}
+    // Parse the complete JSON line before bounding the text returned to the UI.
+    // FYP evaluation receipts include policy and environment provenance and can
+    // exceed the display tail, which otherwise hides their terminal state.
+    try { result = JSON.parse(rawOutput.trim().split('\n').at(-1) ?? ''); } catch {}
     let alive = false;
     if (Number.isInteger(info.pid) && info.pid > 1) {
         try { process.kill(info.pid, 0); alive = true; } catch {}
