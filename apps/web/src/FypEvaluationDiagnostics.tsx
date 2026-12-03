@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { callTool } from './api';
 import { Series, diagnosticColors as colors } from './FypDiagnosticChart';
 import { FypPossessionDiagnostics, type PossessionEpisodeSummary } from './FypPossessionDiagnostics';
+import { FypSelfPlayDiagnostics, type SelfPlayDiagnostics } from './FypSelfPlayDiagnostics';
 import './FypEvaluationDiagnostics.css';
 
 type Summary = { session_id: string; episode: number; outcome: string; elapsed_seconds: number; player_distance_metres: number;
@@ -11,7 +12,7 @@ export type PossessionDiagnostics = {
     schema_version: 2; state: string; reason?: string; sha256?: string;
     episodes?: PossessionEpisodeSummary[];
 };
-export type EvaluationDiagnostics = (BehaviourDiagnostics & { schema_version?: 1 }) | PossessionDiagnostics;
+export type EvaluationDiagnostics = (BehaviourDiagnostics & { schema_version?: 1 }) | PossessionDiagnostics | SelfPlayDiagnostics;
 type Vec = { x: number; y: number; z: number };
 type State = { elapsed_seconds: number; physics_step: number; player_position: Vec; ball_position: Vec; player_velocity: Vec; ball_velocity: Vec;
     yaw_degrees: number; yaw_rate_radians: number; ball_angular_velocity: Vec; movement: {x:number;y:number}; obstructed: boolean; absolute_turn_degrees: number; desired_facing: Vec; desired_facing_active: boolean; can_touch: boolean; cooldown_seconds: number };
@@ -29,9 +30,14 @@ const title = (value: string) => value.replaceAll('_', ' ');
 const appliedTouches = (episode: Summary) => episode.touch_results?.applied ?? (episode.touch_results ? 0 : undefined);
 const touchCount = (count: number | undefined) => count ?? '—';
 
-export function FypEvaluationDiagnostics({ evaluationId, policyId, diagnostics, possessionDiagnostics }: {
+export function FypEvaluationDiagnostics({ evaluationId, policyId, diagnostics, possessionDiagnostics, selfPlayDiagnostics }: {
     evaluationId: string; policyId?: string; diagnostics?: EvaluationDiagnostics; possessionDiagnostics?: PossessionDiagnostics;
+    selfPlayDiagnostics?: SelfPlayDiagnostics;
 }) {
+    const selfPlay = selfPlayDiagnostics ?? (diagnostics?.schema_version === 3 ? diagnostics : undefined);
+    if (selfPlay) {
+        return <FypSelfPlayDiagnostics key={evaluationId} evaluationId={evaluationId} policyId={policyId} diagnostics={selfPlay} />;
+    }
     const possession = possessionDiagnostics ?? (diagnostics?.schema_version === 2 ? diagnostics : undefined);
     if (possession) {
         return <FypPossessionDiagnostics key={evaluationId} evaluationId={evaluationId} policyId={policyId} diagnostics={possession} />;
@@ -42,7 +48,7 @@ export function FypEvaluationDiagnostics({ evaluationId, policyId, diagnostics, 
         </section>;
     }
     return <FypBehaviourDiagnostics kind="evaluation" id={evaluationId} policyId={policyId}
-        diagnostics={diagnostics?.schema_version === 2 ? undefined : diagnostics} />;
+        diagnostics={diagnostics && (diagnostics.schema_version === undefined || diagnostics.schema_version === 1) ? diagnostics : undefined} />;
 }
 
 export function FypBehaviourDiagnostics({ kind, id, policyId, diagnostics }: {
