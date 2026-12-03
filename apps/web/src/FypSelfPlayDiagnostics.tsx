@@ -21,8 +21,10 @@ export type SelfPlayDiagnostics = {
 };
 type TraceSample = {
     kind: 'sample'; episode: number; elapsed_seconds: number; decision: number; team_id: number; slot: number;
-    agent_id: number; controller: 'candidate' | 'opponent'; observation: number[]; continuous: number[];
-    discrete: number[]; legal_actions: boolean[][]; sample_reason: string;
+    agent_id: number; controller: 'candidate' | 'opponent'; observation?: number[]; position?: {
+        x: number; z: number; fx: number; fz: number; ballX: number; ballZ: number;
+    }; speed_mps?: number; continuous: number[]; discrete: number[];
+    legal_actions: boolean[][]; sample_reason: string;
 };
 type Trace = {
     start: { candidate_team: number; seed: number };
@@ -38,9 +40,12 @@ type Detail = { selfplay_trace: Trace; episode: SelfPlayEpisodeSummary;
 const fmt = (value: number | undefined, digits = 2) => value != null && Number.isFinite(value) ? value.toFixed(digits) : '—';
 const seconds = (value: number) => `${fmt(value)}s`;
 const keyFor = (sample: TraceSample) => `${sample.team_id}:${sample.slot}`;
-const speed = (sample: TraceSample) => Math.hypot(sample.observation[0] * 8, sample.observation[1] * 8);
+const speed = (sample: TraceSample) => sample.speed_mps ??
+    (sample.observation ? Math.hypot(sample.observation[0] * 8, sample.observation[1] * 8) : 0);
 function coordinate(sample: TraceSample, candidateTeam: number) {
+    if (sample.position) return sample.position;
     const obs = sample.observation;
+    if (!obs) return { x: 0, z: 0, fx: 0, fz: 0, ballX: 0, ballZ: 0 };
     const sign = sample.team_id === candidateTeam ? 1 : -1;
     const forwardX = obs[22], forwardZ = obs[23];
     const length = Math.hypot(forwardX, forwardZ) || 1;
@@ -102,6 +107,8 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
     const [cursor, setCursor] = useState(0);
     const [selected, setSelected] = useState('');
     const [interactionOffset, setInteractionOffset] = useState(0);
+    const [observationRetry, setObservationRetry] = useState(0);
+    const [observationError, setObservationError] = useState('');
     useEffect(() => {
         const controller = new AbortController();
         setError('');
@@ -123,6 +130,37 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
     const trace = detail?.selfplay_trace;
     const selectedRows = trace?.samples.filter(sample => keyFor(sample) === selected) ?? [];
     const current = [...selectedRows].reverse().find(sample => sample.elapsed_seconds <= cursor) ?? selectedRows[0];
+    const currentSampleIndex = current && trace ? trace.samples.indexOf(current) : -1;
+    const currentObservation = current?.observation ??
+        (trace?.sample_index === currentSampleIndex ? trace.selected_sample.observation : undefined);
+    useEffect(() => {
+        if (!trace || currentSampleIndex < 0) return;
+        if (currentObservation?.length === 82) {
+            setObservationError('');
+            return;
+        }
+        const controller = new AbortController();
+        setObservationError('');
+        const timer = window.setTimeout(() => {
+            void callTool<Detail>('football_fyp_evaluation_diagnostics', {
+                evaluationId, policyId, replayEpisode: episodeIndex, offset: currentSampleIndex,
+                episodeOffset: trace.interaction_offset,
+            }, controller.signal).then(result => {
+                const selectedSample = result.selfplay_trace?.selected_sample;
+                if (!selectedSample || selectedSample.observation?.length !== 82)
+                    throw new Error('The selected policy observation is unavailable.');
+                if (!controller.signal.aborted) setDetail(previous => previous ? {
+                    ...previous, selfplay_trace: { ...previous.selfplay_trace, selected_sample: selectedSample,
+                        sample_index: result.selfplay_trace.sample_index },
+                } : previous);
+            }).catch(failure => {
+                if (!controller.signal.aborted)
+                    setObservationError(failure instanceof Error ? failure.message : String(failure));
+            });
+        }, 150);
+        return () => { window.clearTimeout(timer); controller.abort(); };
+    }, [evaluationId, policyId, episodeIndex, traceHash, currentSampleIndex,
+        trace?.sample_index, currentObservation, observationRetry]);
     const metric = summary.policy_metrics;
     const decisionTimes = selectedRows.map(sample => sample.elapsed_seconds);
     const moveX = selectedRows.map(sample => sample.continuous[0]);
@@ -162,7 +200,12 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
                         <div><dt>Observation decision</dt><dd>#{current.decision} · {current.sample_reason}</dd></div>
                     </dl>}
                     {current && <details className="fyp-selfplay-observation"><summary>Policy observation · 82 values</summary>
-                        <pre>{current.observation.map((value, index) => `${index.toString().padStart(2, '0')}: ${fmt(value, 5)}`).join('\n')}</pre>
+                        {currentObservation?.length === 82 ?
+                            <pre>{currentObservation.map((value, index) => `${index.toString().padStart(2, '0')}: ${fmt(value, 5)}`).join('\n')}</pre> :
+                            <div role="status"><p>{observationError || 'Loading selected policy observation…'}</p>
+                                {observationError && <button type="button" className="fg-button"
+                                    onClick={() => setObservationRetry(value => value + 1)}>Retry observation</button>}
+                            </div>}
                     </details>}
                 </div>
                 <div className="fyp-diagnostic-panel">
