@@ -7,6 +7,7 @@ import { AtlasError } from '@atlas/protocol/errors';
 import { fypPossessionLessons } from '@atlas/protocol/fyp-possession';
 import type { Workspace } from '@atlas/protocol/workspace';
 import { workspaceOperationSchemas } from '@atlas/protocol/workspace-operations';
+import { MAX_NODE_FRAME_BYTES } from '@atlas/protocol/node-protocol';
 
 type Input = ReturnType<typeof workspaceOperationSchemas.football_control.parse>;
 const execFileAsync = promisify(execFile);
@@ -240,23 +241,70 @@ function bridge(workspace: Workspace) {
     return safeSource(workspace, 'Training/atlas_fyp.py');
 }
 
+function compactSelfPlayDiagnostic(result: any): any {
+    const trace = result?.selfplay_trace;
+    if (!trace) return result;
+    if (!Array.isArray(trace.samples) || !trace.start ||
+        ![0, 1].includes(trace.start.candidate_team))
+        throw new AtlasError('FYP self-play diagnostic trace is malformed.', 'DRIVER_UNAVAILABLE');
+    const candidateTeam = trace.start.candidate_team as number;
+    const round = (value: number) => Number(value.toFixed(4));
+    const compactSample = (sample: any) => {
+        const observation = sample?.observation;
+        if (!Array.isArray(observation) || observation.length !== 82 ||
+            !observation.every((value: unknown) => typeof value === 'number' && Number.isFinite(value)))
+            throw new AtlasError('FYP self-play diagnostic sample has an invalid observation.', 'DRIVER_UNAVAILABLE');
+        const facingLength = Math.hypot(observation[22], observation[23]) || 1;
+        const facingX = observation[22] / facingLength;
+        const facingZ = observation[23] / facingLength;
+        const sign = sample.team_id === candidateTeam ? 1 : -1;
+        const x = observation[20] * 9;
+        const z = observation[21] * 13;
+        const ballX = x + observation[8] * 32 * facingZ + observation[10] * 32 * facingX;
+        const ballZ = z - observation[8] * 32 * facingX + observation[10] * 32 * facingZ;
+        const compact = { ...sample };
+        delete compact.observation;
+        return { ...compact, position: {
+            x: round(x * sign), z: round(z * sign), fx: round(facingX * sign), fz: round(facingZ * sign),
+            ballX: round(ballX * sign), ballZ: round(ballZ * sign),
+        }, speed_mps: round(Math.hypot(observation[0] * 8, observation[1] * 8)) };
+    };
+    const selected = compactSample(trace.selected_sample);
+    selected.observation = trace.selected_sample.observation;
+    return { ...result, selfplay_trace: {
+        ...trace, samples: trace.samples.map(compactSample),
+        interactions: Array.isArray(trace.interactions) ? trace.interactions.map(compactSample) : [],
+        selected_sample: selected,
+    } };
+}
+
 async function python(workspace: Workspace, argv: string[]): Promise<any> {
     const file = bridge(workspace);
     const legacyHistory = argv[0] === 'runs' || argv[0] === 'evaluations';
+    const diagnosticTrace = argv[0] === 'training-diagnostics' || argv[0] === 'evaluation-diagnostics';
     let stdout: string;
     try {
         ({ stdout } = await execFileAsync('python3', ['-B', file, ...argv], {
             cwd: workspace.rootPath, env: cleanEnv(), shell: false,
-            // Keep legacy lists usable for existing consumers, with room for the Node frame envelope.
-            maxBuffer: (legacyHistory ? 1536 : 512) * 1024, timeout: 90_000,
+            // Trace samples include full observations; give one diagnostic episode a bounded 8 MiB response.
+            maxBuffer: (legacyHistory ? 1536 : diagnosticTrace ? 8192 : 512) * 1024, timeout: 90_000,
         }));
     } catch (error) {
-        if (legacyHistory && (error as NodeJS.ErrnoException).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+        const code = (error as NodeJS.ErrnoException).code;
+        if (legacyHistory && code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
             throw new AtlasError('This FYP history exceeds the legacy list size limit. Use football_fyp_history to read it in pages.', 'DRIVER_UNAVAILABLE');
+        if (diagnosticTrace && code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+            throw new AtlasError('This FYP diagnostic trace exceeds the bounded 8 MiB output limit.', 'DRIVER_UNAVAILABLE');
         throw error;
     }
-    try { return JSON.parse(stdout); }
+    let result: any;
+    try { result = JSON.parse(stdout); }
     catch { throw new AtlasError('FYP driver returned invalid JSON.', 'DRIVER_UNAVAILABLE'); }
+    if (!diagnosticTrace) return result;
+    result = compactSelfPlayDiagnostic(result);
+    if (Buffer.byteLength(JSON.stringify(result), 'utf8') >= MAX_NODE_FRAME_BYTES - 64 * 1024)
+        throw new AtlasError('FYP diagnostic response exceeds the bounded Node frame size.', 'DRIVER_UNAVAILABLE');
+    return result;
 }
 
 async function historyOperation(workspace: Workspace, x: Input, command: string): Promise<unknown> {
