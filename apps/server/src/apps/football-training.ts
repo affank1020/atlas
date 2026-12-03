@@ -5,6 +5,7 @@ import type { NodeRouter } from '../nodes/router.js';
 import type { Workspace } from '../workspaces/model.js';
 import { z } from 'zod';
 import { fypPossessionLesson } from '@atlas/protocol/workspace-operations';
+import { fypMatchup } from '@atlas/protocol/fyp-matchup';
 import type { ApplicationDefinition, ApplicationTool } from './registry.js';
 
 export const FOOTBALL_PROJECT_ID = 'ce09dbe0-0755-4bd8-9376-e4a3152d59f7';
@@ -91,9 +92,11 @@ export function footballTrainingApplication(service: Pick<FootballTrainingServic
             action('football_fyp_checkpoint_note', 'Save freeform notes on one verified FYP checkpoint export.', {
                 policyId: fypPolicyId.optional(), runId, notes: z.string().max(20_000) }, 'fyp_checkpoint_note'),
             action('football_fyp_environments', 'Read the Unity-authored, versioned FYP environment catalogue with setup, episode rules, rewards and scene modifiers.', {}, 'fyp_environments'),
+            action('football_fyp_matchup_options', 'List compatible Direct 3v3 checkpoint references and versioned baselines for the team selectors.', {}, 'fyp_matchup_options'),
             action('football_fyp_evaluate', 'Run a bounded seeded checkpoint evaluation inside the open FYP Unity Editor. Start with the FYP scene in Edit Mode, then press Play. A player build is optional. Possession evaluation defaults to full in Stage 1A and mixed in Stage 1B.', {
                 policyId: fypPolicyId.optional(), runId, environmentId: fypPolicyId.optional(),
                 possessionLesson,
+                matchup: fypMatchup.optional(),
                 episodes: integer.min(1).max(100), timeScale: z.number().min(1).max(5).optional(),
                 seed: integer.min(0).max(2147483647) }, 'fyp_evaluate'),
             action('football_fyp_evaluation_diagnostics', 'Read hash-verified diagnostics for one zero-based FYP evaluation episode. Possession evaluations include sampled world states, actions, events and observations. Direct 3v3 self-play evaluations include sampled per-agent trajectories reconstructed from observations, action and movement timelines, interaction requests and observations. Use episodeOffset to page possession events or self-play interaction requests and offset to select an observation sample; use football_fyp_episode_page to page evaluation metrics.', {

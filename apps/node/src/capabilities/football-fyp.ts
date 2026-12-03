@@ -469,6 +469,7 @@ export async function fypOperation(workspace: Workspace, x: Input): Promise<unkn
     }
     if (x.action === 'fyp_evaluations') return python(workspace, ['evaluations', ...policyArgs]);
     if (x.action === 'fyp_environments') return python(workspace, ['environments']);
+    if (x.action === 'fyp_matchup_options') return python(workspace, ['matchup-options']);
     if (x.action === 'fyp_status') {
         if (!x.runId || !/^fyp-[a-f0-9-]{36}$/.test(x.runId))
             throw new AtlasError('Valid FYP run ID required.', 'INVALID_ARGUMENT');
@@ -505,6 +506,9 @@ export async function fypOperation(workspace: Workspace, x: Input): Promise<unkn
             throw new AtlasError('FYP evaluation requires a completed run ID, 1–100 episodes and seed.', 'INVALID_ARGUMENT');
         if (x.policyId === 'football-direct-selfplay' && x.episodes % 2 !== 0)
             throw new AtlasError('3v3 evaluation requires an even episode count for paired side swaps.', 'INVALID_ARGUMENT');
+        if (x.matchup && (x.policyId !== 'football-direct-selfplay' ||
+            (x.environmentId && x.environmentId !== 'direct-selfplay-3v3')))
+            throw new AtlasError('Team lineups are available only for Direct 3v3 self-play evaluation.', 'INVALID_ARGUMENT');
         const timeScale = x.timeScale ?? 1;
         if (!Number.isFinite(timeScale) || timeScale < 1 || timeScale > 5)
             throw new AtlasError('FYP simulation scale must be between 1× and 5×.', 'INVALID_ARGUMENT');
@@ -515,7 +519,8 @@ export async function fypOperation(workspace: Workspace, x: Input): Promise<unkn
         return launch(workspace, 'fyp_evaluate',
             ['evaluate', '--evaluation-id', evaluationId, '--run-id', x.runId,
                 '--episodes', String(x.episodes), '--time-scale', String(timeScale), '--seed', String(x.seed),
-                ...policyArgs, ...environmentArgs, ...lessonArgs], x.runId);
+                ...policyArgs, ...environmentArgs, ...lessonArgs,
+                ...(x.matchup ? ['--matchup', JSON.stringify(x.matchup)] : [])], x.runId);
     }
     throw new AtlasError('Unsupported FYP operation.', 'INVALID_ARGUMENT');
 }

@@ -9,6 +9,7 @@
   "exports": {
     "./dev-tasks": "./dist/dev-tasks.js",
     "./fyp-possession": "./dist/fyp-possession.js",
+    "./fyp-matchup": "./dist/fyp-matchup.js",
     "./workspace": "./dist/workspace.js",
     "./workspace-operations": "./dist/workspace-operations.js",
     "./runtime": "./dist/runtime.js",
