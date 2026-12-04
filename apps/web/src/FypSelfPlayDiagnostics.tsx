@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { callTool } from './api';
 import { diagnosticColors, Series } from './FypDiagnosticChart';
 import type { FypMatchupReceipt } from '@atlas/protocol/fyp-matchup';
+import type { FypPolicy } from './FypPolicyPage';
 import { matchupControllerLabel } from './FypMatchupSelector';
 import './FypPossessionDiagnostics.css';
 import './FypSelfPlayDiagnostics.css';
@@ -38,9 +39,11 @@ type Trace = {
 };
 type Detail = { selfplay_trace: Trace; episode: SelfPlayEpisodeSummary;
     diagnostics: { sampling: string; limitations: string } };
+type ObservationChannel = FypPolicy['contract']['observations']['channels'][number];
 
 const fmt = (value: number | undefined, digits = 2) => value != null && Number.isFinite(value) ? value.toFixed(digits) : '—';
 const seconds = (value: number) => `${fmt(value)}s`;
+const humanize = (value: string) => value.replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase());
 const keyFor = (sample: TraceSample) => `${sample.team_id}:${sample.slot}`;
 const speed = (sample: TraceSample) => sample.speed_mps ??
     (sample.observation ? Math.hypot(sample.observation[0] * 8, sample.observation[1] * 8) : 0);
@@ -100,8 +103,9 @@ function Pitch({ samples, candidateTeam, cursor, selected }: {
     </svg>;
 }
 
-function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceHash, matchup }: {
+function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceHash, policyPlan, matchup }: {
     evaluationId: string; policyId?: string; episodeIndex: number; summary: SelfPlayEpisodeSummary; traceHash?: string;
+    policyPlan?: FypPolicy;
     matchup?: FypMatchupReceipt;
 }) {
     const [detail, setDetail] = useState<Detail>();
@@ -173,6 +177,7 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
     const sprint = selectedRows.map(sample => sample.discrete[0]);
     const interaction = selectedRows.map(sample => sample.discrete[1]);
     const agentOptions = trace ? [...new Map(trace.samples.map(sample => [keyFor(sample), sample])).values()] : [];
+    const observationChannels: ObservationChannel[] = policyPlan?.contract?.observations?.channels ?? [];
     const sideLabels = matchup ? { candidate: 'Team A', opponent: 'Team B' } : { candidate: 'Candidate', opponent: 'Opponent' };
     return <div className="fyp-diagnostic-episode fyp-selfplay-episode">
         <h4>Episode {summary.episode} <span>{summary.outcome} · {seconds(summary.elapsed_seconds)} · seed {summary.seed}</span></h4>
@@ -205,8 +210,29 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
                         <div><dt>Observation decision</dt><dd>#{current.decision} · {current.sample_reason}</dd></div>
                     </dl>}
                     {current && <details className="fyp-selfplay-observation"><summary>Policy observation · 82 values</summary>
+                        <p className="fg-muted">Channel and component names follow the {policyPlan?.display_name ?? 'policy'} observation plan. Scale shows the divisor used for each value.</p>
+                        {policyPlan?.contract?.observations?.reference_frame && <p className="fg-muted">{policyPlan.contract.observations.reference_frame}</p>}
+                        {!observationChannels.length && <p className="fg-muted">The policy observation plan is unavailable, so only the indexes and values can be shown.</p>}
                         {currentObservation?.length === 82 ?
-                            <pre>{currentObservation.map((value, index) => `${index.toString().padStart(2, '0')}: ${fmt(value, 5)}`).join('\n')}</pre> :
+                            <div className="fyp-diagnostic-table-wrap"><table className="fyp-diagnostic-table" aria-label="Policy observation values mapped to plan components">
+                                <thead><tr><th>Index</th><th>Channel</th><th>Component</th><th>Scale</th><th>Recorded value</th></tr></thead>
+                                <tbody>{currentObservation.map((value, index) => {
+                                    const channel = observationChannels.find(item => index >= item.start && index < item.start + item.size);
+                                    const componentIndex = channel ? index - channel.start : -1;
+                                    const component = componentIndex >= 0 ? channel?.components[componentIndex] : undefined;
+                                    const divisors = channel?.details?.divisors;
+                                    const divisor = Array.isArray(divisors) && typeof divisors[componentIndex] === 'number'
+                                        ? divisors[componentIndex] as number : undefined;
+                                    const planContext = [channel?.encoding, channel?.frame].filter(Boolean).join(' · ');
+                                    return <tr key={index}>
+                                        <td>{index}</td>
+                                        <td title={planContext}>{channel ? humanize(channel.name) : 'Unmapped'}</td>
+                                        <td title={planContext}>{component ? humanize(component) : `Observation ${index}`}</td>
+                                        <td>{divisor === undefined ? '—' : `÷${divisor}`}</td>
+                                        <td>{fmt(value, 5)}</td>
+                                    </tr>;
+                                })}</tbody>
+                            </table></div> :
                             <div role="status"><p>{observationError || 'Loading selected policy observation…'}</p>
                                 {observationError && <button type="button" className="fg-button"
                                     onClick={() => setObservationRetry(value => value + 1)}>Retry observation</button>}
@@ -251,8 +277,9 @@ function SelfPlayEpisode({ evaluationId, policyId, episodeIndex, summary, traceH
     </div>;
 }
 
-export function FypSelfPlayDiagnostics({ evaluationId, policyId, diagnostics, matchup }: {
+export function FypSelfPlayDiagnostics({ evaluationId, policyId, diagnostics, policyPlan, matchup }: {
     evaluationId: string; policyId?: string; diagnostics: SelfPlayDiagnostics;
+    policyPlan?: FypPolicy;
     matchup?: FypMatchupReceipt;
 }) {
     const [episodeIndex, setEpisodeIndex] = useState(0);
@@ -297,7 +324,7 @@ export function FypSelfPlayDiagnostics({ evaluationId, policyId, diagnostics, ma
             </tr>)}</tbody>
         </table></div>
         {episodes[selectedIndex] && <SelfPlayEpisode key={selectedIndex} evaluationId={evaluationId} policyId={policyId}
-            episodeIndex={selectedIndex} summary={episodes[selectedIndex]} traceHash={diagnostics.sha256} matchup={matchup} />}
+            episodeIndex={selectedIndex} summary={episodes[selectedIndex]} traceHash={diagnostics.sha256} policyPlan={policyPlan} matchup={matchup} />}
         <p className="fg-muted">{diagnostics.sampling} {diagnostics.limitations}</p>
     </section>;
 }
