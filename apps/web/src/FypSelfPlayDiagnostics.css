@@ -10,4 +10,7 @@
 .fyp-selfplay-interactions { margin-top: 12px; }
 .fyp-selfplay-diagnostics > p.fg-muted { margin-top: 14px; }
 .fyp-selfplay-observation { margin-top: 12px; font-size: 11px; }
-.fyp-selfplay-observation pre { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 10px; opacity: .8; }
+.fyp-selfplay-observation .fyp-diagnostic-table-wrap { max-height: 340px; overflow: auto; margin-top: 8px; }
+.fyp-selfplay-observation .fyp-diagnostic-table { font-size: 11px; }
+.fyp-selfplay-observation .fyp-diagnostic-table td:last-child,
+.fyp-selfplay-observation .fyp-diagnostic-table th:last-child { text-align: right; font-variant-numeric: tabular-nums; }

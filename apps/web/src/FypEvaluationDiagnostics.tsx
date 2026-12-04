@@ -4,6 +4,7 @@ import { Series, diagnosticColors as colors } from './FypDiagnosticChart';
 import { FypPossessionDiagnostics, type PossessionEpisodeSummary } from './FypPossessionDiagnostics';
 import { FypSelfPlayDiagnostics, type SelfPlayDiagnostics } from './FypSelfPlayDiagnostics';
 import type { FypMatchupReceipt } from '@atlas/protocol/fyp-matchup';
+import type { FypPolicy } from './FypPolicyPage';
 import './FypEvaluationDiagnostics.css';
 
 type Summary = { session_id: string; episode: number; outcome: string; elapsed_seconds: number; player_distance_metres: number;
@@ -31,15 +32,16 @@ const title = (value: string) => value.replaceAll('_', ' ');
 const appliedTouches = (episode: Summary) => episode.touch_results?.applied ?? (episode.touch_results ? 0 : undefined);
 const touchCount = (count: number | undefined) => count ?? '—';
 
-export function FypEvaluationDiagnostics({ evaluationId, policyId, diagnostics, possessionDiagnostics, selfPlayDiagnostics, matchup }: {
+export function FypEvaluationDiagnostics({ evaluationId, policyId, diagnostics, possessionDiagnostics, selfPlayDiagnostics, policyPlan, matchup }: {
     evaluationId: string; policyId?: string; diagnostics?: EvaluationDiagnostics; possessionDiagnostics?: PossessionDiagnostics;
     selfPlayDiagnostics?: SelfPlayDiagnostics;
+    policyPlan?: FypPolicy;
     matchup?: FypMatchupReceipt;
 }) {
     const selfPlay = selfPlayDiagnostics ?? (diagnostics?.schema_version === 3 ? diagnostics : undefined);
     if (selfPlay) {
         return <FypSelfPlayDiagnostics key={evaluationId} evaluationId={evaluationId} policyId={policyId}
-            diagnostics={selfPlay} matchup={matchup} />;
+            diagnostics={selfPlay} policyPlan={policyPlan} matchup={matchup} />;
     }
     const possession = possessionDiagnostics ?? (diagnostics?.schema_version === 2 ? diagnostics : undefined);
     if (possession) {

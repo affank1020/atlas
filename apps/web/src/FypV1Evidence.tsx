@@ -1,5 +1,6 @@
 import type { FypPossessionLesson } from '@atlas/protocol/fyp-possession';
 import type { FypMatchupReceipt } from '@atlas/protocol/fyp-matchup';
+import type { FypPolicy } from './FypPolicyPage';
 import type { ReactNode } from 'react';
 import { matchupControllerLabel } from './FypMatchupSelector';
 import { FypPagination, FypReadMessage, useFypPage, useFypRead } from './fypHistory';
@@ -27,7 +28,7 @@ export type FypRun = FypRunSummary & {
     possession_lesson?: FypPossessionLesson;
     parent_checkpoint_number?: number | null; starting_step?: number; additional_steps?: number;
     source_sha256: string; time_scale?: number; mean_episode_seconds?: number | null;
-    policy_revision?: number; policy_record_sha256?: string; policy_snapshot?: Record<string, unknown>;
+    policy_revision?: number; policy_record_sha256?: string; policy_snapshot?: FypPolicy;
     environment?: FypEnvironment; model_sha256?: string | null; checkpoint_sha256?: string | null;
     diagnostics?: BehaviourDiagnostics;
     objective_metrics?: ObjectiveMetrics;
@@ -39,7 +40,7 @@ export type FypEvaluationSummary = {
     goal_rate?: number; seed?: number; started_at?: string; finished_at?: string; environment_reference?: string;
 };
 export type FypEvaluation = FypEvaluationSummary & {
-    policy_revision?: number; policy_record_sha256?: string; policy_snapshot?: Record<string, unknown>;
+    policy_revision?: number; policy_record_sha256?: string; policy_snapshot?: FypPolicy;
     possession_lesson?: FypPossessionLesson;
     diagnostics?: EvaluationDiagnostics; time_scale?: number; evaluation_environment?: FypEnvironment;
     possession_diagnostics?: PossessionDiagnostics;
@@ -85,6 +86,7 @@ const environmentReference = (environment?: FypEnvironment) => environment
 
 type EvidenceProps = {
     policyId: string;
+    policy?: FypPolicy;
     mode: 'activity' | 'run' | 'evaluation' | 'evaluations';
     run?: FypRun;
     evaluation?: FypEvaluation;
@@ -98,7 +100,7 @@ type EvidenceProps = {
     onRefreshHistory?: () => void;
 };
 
-export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: selectedEvaluation,
+export function FypV1Evidence({ policyId, policy, mode, run: selectedRun, evaluation: selectedEvaluation,
     history, live, onOpenRun, onOpenEvaluation, onOpenEnvironment, onOpenCheckpoint, evaluationControls, onRefreshHistory }: EvidenceProps) {
     const evaluationRun = selectedRun;
     const evaluationTrainingRun = evaluationRun ?? (selectedEvaluation && {
@@ -222,6 +224,8 @@ export function FypV1Evidence({ policyId, mode, run: selectedRun, evaluation: se
             <FypEvaluationDiagnostics key={selectedEvaluation.evaluation_id} evaluationId={selectedEvaluation.evaluation_id}
                 policyId={selectedEvaluation.policy_id ?? policyId} diagnostics={selectedEvaluation.diagnostics}
                 possessionDiagnostics={selectedEvaluation.possession_diagnostics} selfPlayDiagnostics={selectedEvaluation.selfplay_diagnostics}
+                policyPlan={selectedEvaluation.policy_snapshot?.contract?.observations?.channels?.length
+                    ? selectedEvaluation.policy_snapshot : policy}
                 matchup={selectedEvaluation.matchup} />
             <EpisodeBreakdowns policyId={policyId} evaluationId={selectedEvaluation.evaluation_id} live={live}
                 possessionDiagnostics={selectedEvaluation.possession_diagnostics} />
