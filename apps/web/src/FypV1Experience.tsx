@@ -727,7 +727,7 @@ export function FypV1Experience() {
         {page === 'evaluation' && <>
             <FypReadMessage label="Evaluation receipt" read={evaluationDetail} />
             {focusedEvaluation && runDetail.error && <FypReadMessage label="Linked training receipt" read={runDetail} />}
-            {focusedEvaluation && <FypV1Evidence policyId={policyId} mode="evaluation" run={focusedRun}
+            {focusedEvaluation && <FypV1Evidence policyId={policyId} policy={manifest?.policy} mode="evaluation" run={focusedRun}
                 evaluation={focusedEvaluation} live={evaluationLive} onOpenEnvironment={openEnvironment}
                 onOpenCheckpoint={runId => navigate({ page: 'checkpoint', checkpointId: runId })} />}
         </>}
